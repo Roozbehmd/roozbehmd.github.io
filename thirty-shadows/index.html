@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thirty Shadows: concept simulation</title>
+<meta name="claude:search" content="Interactive 3D concept simulation of Thirty Shadows, a light installation shown at night. A steel feather hangs inside a ring of twelve slanted frosted panels in a dark stone-floored hall. Add or remove up to six viewers, drag them around, and watch coloured spotlights throw the feather's shadow onto the glowing panels. Lapis, turquoise, gold and vermilion light. Also an art installation mockup, 3D model viewer, light and shadow simulator.">
+<style>
+:root{--ink:#f1efe9;--muted:#b3b0a8;--bar:rgba(12,12,16,.8);--line:rgba(255,255,255,.16);--accent:#e0b040}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#040406;color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+button{font:inherit;color:var(--ink);background:rgba(255,255,255,.08);border:1px solid var(--line);border-radius:8px;padding:8px 14px;cursor:pointer}
+button:hover:not(:disabled){background:rgba(255,255,255,.16)}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#stage{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#stage.grabbing{cursor:grabbing}
+#stage.over{cursor:pointer}
+</style>
+<canvas id="stage" aria-label="3D view of the installation. Drag a viewer to move them, drag the background to look around."></canvas>
+
+<style>
+#bar{position:fixed;top:0;left:0;right:0;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--bar);border-bottom:1px solid var(--line);backdrop-filter:blur(6px)}
+#bar h1{font-size:16px;font-weight:600;margin:0}
+#bar h1 span{color:var(--muted);font-weight:400}
+.group{display:flex;gap:8px;align-items:center}
+#count{min-width:86px;text-align:center;font-variant-numeric:tabular-nums}
+#add{background:rgba(224,176,64,.22);border-color:rgba(224,176,64,.6)}
+.views button[aria-pressed="true"]{background:rgba(255,255,255,.22)}
+.views{gap:6px}.views button{padding:7px 10px;font-size:14px}
+</style>
+<header id="bar">
+  <h1>Thirty Shadows <span>· concept simulation</span></h1>
+  <div class="group" role="group" aria-label="Viewers">
+    <button id="remove" type="button" aria-label="Remove a viewer">− Remove viewer</button>
+    <span id="count" aria-live="polite">0 viewers</span>
+    <button id="add" type="button" aria-label="Add a viewer">+ Add viewer</button>
+  </div>
+  <div class="group views" role="group" aria-label="Layout">
+    <button type="button" data-layout="original" aria-pressed="true" title="Feather at 2.2 m, full round beams">Original</button>
+    <button type="button" data-layout="raised" aria-pressed="false" title="Lights at 2.15 m shining up at the feather at 2.5 m">Upward beams</button>
+  </div>
+  <div class="group views" role="group" aria-label="Camera">
+    <button type="button" data-view="hall" aria-pressed="true">Hall</button>
+    <button type="button" data-view="top" aria-pressed="false">From above</button>
+    <button type="button" data-view="inside" aria-pressed="false">Inside</button>
+    <button type="button" id="beams" aria-pressed="true">Beams</button>
+    <button type="button" id="sound" aria-pressed="true">Sound</button>
+    <button type="button" id="music" aria-pressed="false" title="Play a music file from this computer">Music…</button>
+    <input type="file" id="musicFile" accept="audio/*" hidden>
+  </div>
+</header>
+
+<style>
+#note{position:fixed;left:14px;bottom:12px;max-width:min(520px,calc(100% - 28px));padding:10px 12px;background:var(--bar);border:1px solid var(--line);border-radius:10px;color:var(--muted);font-size:13px}
+#note b{color:var(--ink);font-weight:600}
+#fail{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:24px;text-align:center}
+</style>
+<aside id="note">
+  <b>How to use it.</b> Add a viewer and watch them walk in. Drag a viewer to move them. Drag the background to look around, scroll or pinch to zoom.
+  Each viewer lights the one spotlight behind them, which throws the feather's shadow onto the panels they face. A faint tick marks each light switching.
+  <br><b id="layoutName">Original layout.</b> <span id="layoutInfo"></span>
+</aside>
+<div id="fail">This page needs WebGL to draw the 3D scene, and it is not available in this browser.</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function () {
+  'use strict';
+  if (!window.THREE) { document.getElementById('fail').style.display = 'flex'; return; }
+
+  // ---------------------------------------------------------------- dimensions (metres)
+  var N = 30;                    // spotlights
+  var R_LIGHT = 2.55, H_LIGHT = 2.6;
+  var H_FEATHER = 2.2, L_FEATHER = 0.70;
+  var PANELS = 12, R_PANEL = 3.0, P_W = 1.5, P_H = 3.0, P_ROT = 32 * Math.PI / 180;
+  var HALF = 11 * Math.PI / 180; // spotlight half angle
+  var HALL_X = 6, HALL_Z = 8, HALL_H = 4;   // hall is 12 m by 16 m
+  var R_INSIDE = 2.5;            // a viewer closer than this to the centre is "in"
+  var MAX_VIEWERS = 6;
+  var TAU = Math.PI * 2;
+  var V3 = THREE.Vector3;
+
+  // ---------------------------------------------------------------- palette: lapis, turquoise, gold, vermilion
+  var STOPS = ['#1f3f9c', '#1aa3a6', '#e0b040', '#cf4a2a'].map(function (h) { return new THREE.Color(h); });
+  var PALETTE = [];
+  for (var i = 0; i < N; i++) {
+    var t = i / N * STOPS.length, j = Math.floor(t) % STOPS.length, f = t - Math.floor(t);
+    PALETTE.push(STOPS[j].clone().lerp(STOPS[(j + 1) % STOPS.length], f).convertSRGBToLinear());   // renderer works in linear light
+  }
+
+  // ---------------------------------------------------------------- renderer, scene, camera
+  var canvas = document.getElementById('stage');
+  var renderer;
+  try { renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true }); }
+  catch (e) { document.getElementById('fail').style.display = 'flex'; return; }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.2;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.localClippingEnabled = true;
+  var scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x020203);
+  var camera = new THREE.PerspectiveCamera(48, 1, 0.1, 80);
+
+  // ---------------------------------------------------------------- textures drawn in code
+  var seed = 7;
+  function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+  function tex(c, repeatX, repeatY) {
+    var t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 8;
+    if (repeatX) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeatX, repeatY); }
+    return t;
+  }
+  function stoneCanvas(bump) {            // a 4 m square of 0.8 m flagstones, repeated across the hall
+    var c = document.createElement('canvas'); c.width = 1024; c.height = 1024;
+    var g = c.getContext('2d'), tile = 204.8; seed = 7;
+    for (var y = 0; y < 5; y++) for (var x = 0; x < 5; x++) {
+      var v = bump ? 200 + Math.floor(rnd() * 30) : 96 + Math.floor(rnd() * 34), px = x * tile, py = y * tile;
+      g.fillStyle = bump ? 'rgb(' + v + ',' + v + ',' + v + ')' : 'rgb(' + v + ',' + (v - 3) + ',' + (v - 9) + ')';
+      g.fillRect(px, py, tile + 1, tile + 1);
+      for (var k = 0; k < 110; k++) {    // mottling and veins
+        var a = 0.02 + rnd() * 0.05;
+        g.fillStyle = 'rgba(' + (rnd() > .5 ? '255,250,240' : '0,0,0') + ',' + a + ')';
+        var w = 8 + rnd() * 60, h = 4 + rnd() * 20;
+        g.beginPath(); g.ellipse(px + rnd() * tile, py + rnd() * tile, w, h, rnd() * 3.14, 0, TAU); g.fill();
+      }
+    }
+    g.strokeStyle = bump ? 'rgb(40,40,40)' : 'rgba(22,20,18,.9)'; g.lineWidth = 5;
+    for (var yy = 0; yy <= 5; yy++) { g.beginPath(); g.moveTo(0, yy * tile); g.lineTo(c.width, yy * tile); g.stroke(); }
+    for (var xx = 0; xx <= 5; xx++) { g.beginPath(); g.moveTo(xx * tile, 0); g.lineTo(xx * tile, c.height); g.stroke(); }
+    return c;
+  }
+  function grainCanvas(base, spread, size, blobs) {   // plaster and frosted glass grain
+    var c = document.createElement('canvas'); c.width = c.height = size;
+    var g = c.getContext('2d'), img = g.createImageData(size, size);
+    for (var p = 0; p < img.data.length; p += 4) { var v = base + (rnd() - 0.5) * spread; img.data[p] = img.data[p + 1] = img.data[p + 2] = v; img.data[p + 3] = 255; }
+    g.putImageData(img, 0, 0);
+    for (var k = 0; k < (blobs || 0); k++) { g.fillStyle = 'rgba(' + (rnd() > .5 ? '255,255,255' : '0,0,0') + ',0.008)'; g.beginPath(); g.ellipse(rnd() * size, rnd() * size, 20 + rnd() * 60, 10 + rnd() * 40, rnd() * 3, 0, TAU); g.fill(); }
+    return c;
+  }
+  function radialCanvas(inner, outer) {
+    var c = document.createElement('canvas'); c.width = c.height = 128;
+    var g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, inner); gr.addColorStop(1, outer); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); return c;
+  }
+
+  // ---------------------------------------------------------------- the hall, at night
+  var floor = new THREE.Mesh(new THREE.PlaneGeometry(HALL_X * 2, HALL_Z * 2),
+    new THREE.MeshStandardMaterial({ map: tex(stoneCanvas(false), HALL_X / 2, HALL_Z / 2), bumpMap: tex(stoneCanvas(true), HALL_X / 2, HALL_Z / 2), bumpScale: 0.012, roughness: 0.58, metalness: 0.06 }));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+  function wallMat(rx, ry) { return new THREE.MeshStandardMaterial({ color: 0xd8d5ce, map: tex(grainCanvas(236, 12, 256, 30), rx, ry), roughness: 0.94 }); }
+  var matEnd = wallMat(6, 2), matSide = wallMat(8, 2), matCeil = new THREE.MeshStandardMaterial({ color: 0xbdbab4, roughness: 1 });
+  function wall(w, h, x, y, z, ry, rx, mat) {
+    var m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    m.position.set(x, y, z); if (ry) m.rotation.y = ry; if (rx) m.rotation.x = rx; m.receiveShadow = true; scene.add(m); return m;
+  }
+  wall(HALL_X * 2, HALL_H, 0, HALL_H / 2, -HALL_Z, 0, 0, matEnd);
+  wall(HALL_X * 2, HALL_H, 0, HALL_H / 2, HALL_Z, Math.PI, 0, matEnd);
+  wall(HALL_Z * 2, HALL_H, -HALL_X, HALL_H / 2, 0, Math.PI / 2, 0, matSide);
+  wall(HALL_Z * 2, HALL_H, HALL_X, HALL_H / 2, 0, -Math.PI / 2, 0, matSide);
+  wall(HALL_X * 2, HALL_Z * 2, 0, HALL_H, 0, 0, Math.PI / 2, matCeil);
+  // skirting boards
+  var trim = new THREE.MeshStandardMaterial({ color: 0x77746e, roughness: 0.7 });
+  function box(w, h, d, x, y, z, mat, shadow) { var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); if (shadow) { m.castShadow = true; m.receiveShadow = true; } scene.add(m); return m; }
+  box(HALL_X * 2, 0.12, 0.03, 0, 0.06, -HALL_Z + 0.015, trim); box(HALL_X * 2, 0.12, 0.03, 0, 0.06, HALL_Z - 0.015, trim);
+  box(0.03, 0.12, HALL_Z * 2, -HALL_X + 0.015, 0.06, 0, trim); box(0.03, 0.12, HALL_Z * 2, HALL_X - 0.015, 0.06, 0, trim);
+
+  // the window: a night sky behind a white frame
+  (function () {
+    var c = document.createElement('canvas'); c.width = 512; c.height = 304;
+    var g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 304);
+    gr.addColorStop(0, '#04060d'); gr.addColorStop(0.7, '#0b1326'); gr.addColorStop(1, '#1b2740'); g.fillStyle = gr; g.fillRect(0, 0, 512, 304);
+    for (var s = 0; s < 46; s++) { g.fillStyle = 'rgba(220,228,255,' + (0.25 + rnd() * 0.6) + ')'; g.fillRect(rnd() * 512, rnd() * 220, 1.4, 1.4); }
+    var win = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.9), new THREE.MeshBasicMaterial({ map: tex(c) }));
+    win.position.set(0, 2.05, -HALL_Z + 0.012); scene.add(win);
+    var fm = new THREE.MeshStandardMaterial({ color: 0xcfccc6, roughness: 0.6 }), z = -HALL_Z + 0.05;
+    box(3.36, 0.08, 0.1, 0, 3.04, z, fm); box(3.36, 0.08, 0.1, 0, 1.06, z, fm); box(3.5, 0.05, 0.2, 0, 1.0, z + 0.05, fm);
+    box(0.08, 1.9, 0.1, -1.64, 2.05, z, fm); box(0.08, 1.9, 0.1, 1.64, 2.05, z, fm);
+    box(0.05, 1.9, 0.06, -0.55, 2.05, z, fm); box(0.05, 1.9, 0.06, 0.55, 2.05, z, fm); box(3.2, 0.05, 0.06, 0, 2.05, z, fm);
+    // pale moonlight falling onto the stone below the window
+    var lc = document.createElement('canvas'); lc.width = 128; lc.height = 128; var lg = lc.getContext('2d');
+    var l1 = lg.createLinearGradient(0, 0, 0, 128); l1.addColorStop(0, 'rgba(150,175,230,0.9)'); l1.addColorStop(1, 'rgba(150,175,230,0)'); lg.fillStyle = l1; lg.fillRect(0, 0, 128, 128);
+    lg.globalCompositeOperation = 'destination-in'; var l2 = lg.createLinearGradient(0, 0, 128, 0); l2.addColorStop(0, 'rgba(0,0,0,0)'); l2.addColorStop(0.2, '#000'); l2.addColorStop(0.8, '#000'); l2.addColorStop(1, 'rgba(0,0,0,0)'); lg.fillStyle = l2; lg.fillRect(0, 0, 128, 128);
+    lg.globalCompositeOperation = 'destination-out'; lg.fillStyle = '#000'; lg.fillRect(42, 0, 3, 128); lg.fillRect(84, 0, 3, 128);
+    var patch = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 2.4), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(lc), transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false }));
+    patch.rotation.x = -Math.PI / 2; patch.position.set(0, 0.004, -HALL_Z + 1.25); scene.add(patch);
+  })();
+  // doorway on the wall opposite the window
+  var DOOR = new V3(2.3, 0, HALL_Z - 0.35);
+  (function () {
+    var z = HALL_Z - 0.012, dm = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 2.2), new THREE.MeshBasicMaterial({ color: 0x020203 }));
+    dm.position.set(DOOR.x, 1.1, z); dm.rotation.y = Math.PI; scene.add(dm);
+    box(0.09, 2.25, 0.08, DOOR.x - 0.645, 1.125, z - 0.03, trim); box(0.09, 2.25, 0.08, DOOR.x + 0.645, 1.125, z - 0.03, trim); box(1.38, 0.09, 0.08, DOOR.x, 2.245, z - 0.03, trim);
+  })();
+
+  scene.add(new THREE.HemisphereLight(0x39466a, 0x14110d, 0.15));     // night: only a faint cool fill
+  var moon = new THREE.PointLight(0x8fa6d8, 0.2, 6.5, 2); moon.position.set(0, 2.1, -HALL_Z + 0.7); scene.add(moon);
+
+  // ---------------------------------------------------------------- the feather
+  function featherQuads(n) {
+    var az = 30 * Math.PI / 180, el = 35 * Math.PI / 180;
+    var e1 = new V3(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
+    var up = new V3(0, 1, 0), a = new V3().crossVectors(e1, up).normalize(), b = new V3().crossVectors(a, e1);
+    var left = [], right = [];
+    for (var i = 0; i < n; i++) {
+      var s = -0.5 + i / (n - 1);
+      var c = e1.clone().multiplyScalar(s * L_FEATHER).addScaledVector(b, 0.05 * (1 - 4 * s * s)); c.y += H_FEATHER;
+      var tw = (110 * s + 25) * Math.PI / 180;
+      var e2 = a.clone().multiplyScalar(Math.cos(tw)).addScaledVector(b, Math.sin(tw));
+      var base = 0.115 * Math.pow(Math.max(1 - 4 * s * s, 0), 0.55) * (0.7 + 0.6 * (s + 0.5)), wl = base, wr = base;
+      [[-0.18, 0.75], [0.08, 0.8], [0.27, 0.7]].forEach(function (q) { var d = Math.abs(s - q[0]); if (d < 0.035) wl = base * (1 - q[1] * (1 - d / 0.035)); });
+      [[-0.05, 0.6], [0.2, 0.75]].forEach(function (q) { var d = Math.abs(s - q[0]); if (d < 0.03) wr = base * (1 - q[1] * (1 - d / 0.03)); });
+      left.push(c.clone().addScaledVector(e2, wl)); right.push(c.clone().addScaledVector(e2, -wr));
+    }
+    var quads = [];
+    for (var k = 0; k < n - 1; k++) quads.push([left[k], right[k], right[k + 1], left[k + 1]]);
+    var q0 = e1.clone().multiplyScalar(-0.5 * L_FEATHER); q0.y += H_FEATHER;
+    var q1 = q0.clone().addScaledVector(e1, -0.09);
+    quads.push([q0.clone().addScaledVector(a, 0.006), q0.clone().addScaledVector(a, -0.006), q1.clone().addScaledVector(a, -0.004), q1.clone().addScaledVector(a, 0.004)]);
+    return quads;
+  }
+  var F_CENTRE = new V3(0, H_FEATHER, 0), featherGroup = new THREE.Group(); scene.add(featherGroup);
+  (function () {
+    var pos = [];
+    featherQuads(90).forEach(function (q) { [0, 1, 2, 0, 2, 3].forEach(function (ix) { pos.push(q[ix].x, q[ix].y, q[ix].z); }); });
+    var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
+    var feather = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xd9d6cf, metalness: 0.45, roughness: 0.38, side: THREE.DoubleSide }));
+    feather.castShadow = true; featherGroup.add(feather);
+    var wire = new THREE.BufferGeometry().setFromPoints([new V3(0.12, H_FEATHER + 0.16, 0.07), new V3(0.12, HALL_H - 0.3, 0.07)]);
+    featherGroup.add(new THREE.Line(wire, new THREE.LineBasicMaterial({ color: 0x4a4a4e })));
+  })();
+  // plinth that houses the scanner
+  var plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.22, 40), new THREE.MeshStandardMaterial({ color: 0x2c2c30, roughness: 0.45, metalness: 0.4 }));
+  plinth.position.y = 0.11; plinth.castShadow = true; plinth.receiveShadow = true; scene.add(plinth);
+
+  // ---------------------------------------------------------------- the twelve frosted panels
+  // Frosted glass diffuses light: it glows on both faces wherever a beam lands, so the usual
+  // one-sided lighting term is swapped for a two-sided one in this material only.
+  var frost = new THREE.MeshStandardMaterial({ color: 0xf1f3f4, map: tex(grainCanvas(242, 14, 256, 0), 3, 5), roughness: 0.92, metalness: 0, transparent: true, opacity: 0.94, side: THREE.DoubleSide });
+  frost.onBeforeCompile = function (sh) {
+    var chunk = THREE.ShaderChunk.lights_physical_pars_fragment, from = 'float dotNL = saturate( dot( geometry.normal, directLight.direction ) );';
+    if (chunk.indexOf(from) < 0) return;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_pars_fragment>',
+      chunk.replace(from, 'float dotNL = 0.3 + 0.7 * abs( dot( geometry.normal, directLight.direction ) );'));
+  };
+  var steel = new THREE.MeshStandardMaterial({ color: 0x3b3d40, roughness: 0.5, metalness: 0.6 });
+  var blockMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+  var panels = [];
+  for (var k = 0; k < PANELS; k++) {
+    var phi = k * TAU / PANELS;
+    var rhat = new V3(Math.cos(phi), 0, Math.sin(phi)), tan = new V3(-Math.sin(phi), 0, Math.cos(phi));
+    var d = tan.clone().multiplyScalar(Math.cos(P_ROT)).addScaledVector(rhat, Math.sin(P_ROT));
+    var nrm = new V3(-d.z, 0, d.x); if (nrm.dot(rhat) < 0) nrm.negate();        // points outwards
+    var C = rhat.clone().multiplyScalar(R_PANEL); C.y = P_H / 2 + 0.04;
+    var q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(d, new V3(0, 1, 0), new V3().crossVectors(d, new V3(0, 1, 0))));
+    var glass = new THREE.Mesh(new THREE.PlaneGeometry(P_W, P_H), frost);
+    glass.quaternion.copy(q); glass.position.copy(C); glass.receiveShadow = true; scene.add(glass);
+    var tall = [glass];
+    // an unseen sheet just behind the glass stops the beam from carrying on into the hall
+    var block = new THREE.Mesh(new THREE.PlaneGeometry(P_W, P_H), blockMat);
+    block.quaternion.copy(q); block.position.copy(C).addScaledVector(nrm, 0.05); block.castShadow = true; scene.add(block); tall.push(block);
+    // slim steel posts and a foot rail
+    [-1, 1].forEach(function (sgn) {
+      var post = new THREE.Mesh(new THREE.BoxGeometry(0.035, P_H + 0.04, 0.05), steel);
+      post.quaternion.copy(q); post.position.copy(C).addScaledVector(d, sgn * (P_W / 2 + 0.017)); post.position.y = (P_H + 0.04) / 2; scene.add(post); tall.push(post);
+    });
+    var foot = new THREE.Mesh(new THREE.BoxGeometry(P_W + 0.07, 0.04, 0.3), steel);
+    foot.quaternion.copy(q); foot.position.set(C.x, 0.02, C.z); scene.add(foot);
+    panels.push({ tall: tall.map(function (m) { return { mesh: m, y: m.position.y }; }), C: C, d: d, n: nrm, endOut: C.clone().addScaledVector(d, P_W / 2), endIn: C.clone().addScaledVector(d, -P_W / 2) });
+  }
+
+  // ---------------------------------------------------------------- thirty spotlights on a rail
+  var rail = new THREE.Mesh(new THREE.TorusGeometry(R_LIGHT + 0.06, 0.018, 8, 160), steel);
+  rail.rotation.x = Math.PI / 2; rail.position.y = H_LIGHT + 0.1; rail.castShadow = true; scene.add(rail);
+  var hangers = [];
+  for (var w = 0; w < 6; w++) {
+    var wa = w * TAU / 6 + 0.26, wr = R_LIGHT + 0.06;
+    var hang = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new V3(wr * Math.cos(wa), 0, wr * Math.sin(wa)), new V3(wr * Math.cos(wa), 1, wr * Math.sin(wa))]), new THREE.LineBasicMaterial({ color: 0x3c3c40 }));
+    scene.add(hang); hangers.push(hang);
+  }
+  var lights = [];
+  // "upward" layout: lights lowered to just above head height, feather lifted, so every beam climbs.
+  // A level visor on each light cuts the beam flat at the light's own height: no light anywhere below it.
+  var RAISE = 0.3, H_LIGHT_UP = 2.15, P_H_UP = 3.6, BLADE_AT = 0.14;
+  var bladeGeo = new THREE.PlaneGeometry(0.09, 0.07), bladeMat = new THREE.MeshBasicMaterial({ color: 0x050506, side: THREE.DoubleSide });
+  var canGeo = new THREE.CylinderGeometry(0.045, 0.04, 0.13, 20); canGeo.rotateX(Math.PI / 2);
+  var lensGeo = new THREE.CircleGeometry(0.037, 20);
+  var canMat = new THREE.MeshStandardMaterial({ color: 0x1c1c1f, roughness: 0.5, metalness: 0.5 });
+  for (var li = 0; li < N; li++) {
+    var ang = li * TAU / N;
+    var pos = new V3(R_LIGHT * Math.cos(ang), H_LIGHT, R_LIGHT * Math.sin(ang));
+    var axis = F_CENTRE.clone().sub(pos).normalize();
+    var can = new THREE.Mesh(canGeo, canMat); can.castShadow = true; scene.add(can);
+    var mat = new THREE.MeshBasicMaterial({ color: PALETTE[li].clone().multiplyScalar(0.25) });
+    var lens = new THREE.Mesh(lensGeo, mat); scene.add(lens);
+    // the blade of the "raised" layout: a small flag just in front of the light that cuts off the bottom of its beam
+    var inward = new V3(-Math.cos(ang), 0, -Math.sin(ang));
+    var blade = new THREE.Mesh(bladeGeo, bladeMat); blade.position.copy(pos).addScaledVector(inward, BLADE_AT); blade.position.y = H_LIGHT - 0.035;
+    blade.lookAt(pos.x, blade.position.y, pos.z); blade.castShadow = true; blade.visible = false; scene.add(blade);
+    var beamCol = PALETTE[li].clone().multiplyScalar(1 / Math.max(PALETTE[li].r, PALETTE[li].g, PALETTE[li].b));
+    lights.push({ pos: pos, axis: axis, can: can, lens: lens, blade: blade, cutPlane: new THREE.Plane(new V3(0, 1, 0), -H_LIGHT), color: PALETTE[li], beamCol: beamCol, mat: mat, level: 0, ramp: 0, want: 0, trig: false, phase: 0, drawn: -1 });
+  }
+  // a small pool of real lights does the work for whichever spotlights are on
+  var POOL = 8, pool = [];        // spare slots carry the lights that are still dimming out
+  var beamGeo = new THREE.ConeGeometry(Math.tan(HALF) * 5.6, 5.6, 36, 1, true); beamGeo.translate(0, -2.8, 0);
+  var haloTex = new THREE.CanvasTexture(radialCanvas('rgba(255,255,255,1)', 'rgba(255,255,255,0)'));
+  for (var p = 0; p < POOL; p++) {
+    var spot = new THREE.SpotLight(0xffffff, 0, 0, HALF * 1.12, 0.3, 0);
+    spot.castShadow = true; spot.shadow.mapSize.set(1024, 1024); spot.shadow.camera.near = 0.08; spot.shadow.camera.far = 22; spot.shadow.bias = -0.0006; spot.shadow.radius = 2.5;
+    spot.target.position.copy(F_CENTRE); scene.add(spot); scene.add(spot.target);
+    var spill = new THREE.PointLight(0xffffff, 0, 4.2, 2); scene.add(spill);
+    var beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false }));
+    beam.renderOrder = 3; scene.add(beam);
+    var halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+    halo.scale.set(0.5, 0.5, 1); halo.renderOrder = 4; scene.add(halo);
+    pool.push({ spot: spot, spill: spill, beam: beam, halo: halo });
+  }
+  // when someone moves fast, more lights are mid-fade than the pool above holds: the faintest
+  // ones of the trail use these cheaper lights, which reach the panels but stop short of the hall walls
+  for (var e = 0; e < 8; e++) {
+    var xs = new THREE.SpotLight(0xffffff, 0, 6.6, HALF * 1.12, 0.3, 0.25);
+    xs.target.position.copy(F_CENTRE); scene.add(xs); scene.add(xs.target);
+    var xh = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+    xh.scale.set(0.5, 0.5, 1); xh.renderOrder = 4; scene.add(xh);
+    pool.push({ spot: xs, halo: xh, cheap: true });
+  }
+  var showBeams = true, FADE_UP = 0.8, FADE_DOWN = 1.6;   // seconds, the same for every light
+
+  // ---------------------------------------------------------------- the two layouts
+  var layout = 'original';
+  function setLayout(name) {
+    layout = name; var raised = name === 'raised';
+    F_CENTRE.set(0, H_FEATHER + (raised ? RAISE : 0), 0); featherGroup.position.y = raised ? RAISE : 0;
+    var hl = raised ? H_LIGHT_UP : H_LIGHT, railY = raised ? hl - 0.09 : hl + 0.1, k = raised ? P_H_UP / P_H : 1, spread = raised ? 0.95 : 1.12;
+    rail.position.y = railY; hangers.forEach(function (h) { h.position.y = railY; h.scale.y = HALL_H - railY; });
+    panels.forEach(function (pn) { pn.tall.forEach(function (m) { m.mesh.scale.y = k; m.mesh.position.y = m.y * k; }); });
+    lights.forEach(function (l) {
+      l.pos.y = hl; l.cutPlane.constant = -hl; l.blade.position.y = hl - 0.035;
+      l.axis.copy(F_CENTRE).sub(l.pos).normalize();
+      l.can.position.copy(l.pos).addScaledVector(l.axis, -0.075); l.can.lookAt(F_CENTRE);
+      l.lens.position.copy(l.pos).addScaledVector(l.axis, -0.008); l.lens.lookAt(F_CENTRE);
+      l.blade.visible = raised;
+    });
+    pool.forEach(function (slot) { slot.spot.target.position.copy(F_CENTRE); slot.spot.angle = HALF * spread; if (slot.beam) slot.beam.scale.set(spread / 1.12, 1, spread / 1.12); });
+    document.querySelectorAll('[data-layout]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.layout === name ? 'true' : 'false'); });
+    document.getElementById('layoutName').textContent = raised ? 'Upward beams.' : 'Original layout.';
+    document.getElementById('layoutInfo').textContent = raised
+      ? 'Lights at 2.15 m, feather at 2.5 m, panels 3.6 m tall. Every beam climbs and is cut level at the light, so no light falls below 2.15 m anywhere in the room.'
+      : 'Feather at 2.2 m, full round beams. The light reaches down to about 1.2 m on a person across the room, so it is in their face.';
+  }
+  document.querySelectorAll('[data-layout]').forEach(function (b) { b.addEventListener('click', function () { setLayout(b.dataset.layout); }); });
+  setLayout('original');
+
+  // ---------------------------------------------------------------- a very quiet tick as each light switches
+  // Browsers only allow sound after the first click or tap on the page, so the audio starts then.
+  var audio = null, noiseBuf = null, soundOn = true, lastTick = 0;
+  function initAudio() {
+    if (!soundOn) return;
+    try {
+      if (!audio) {
+        var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+        audio = new AC(); noiseBuf = audio.createBuffer(1, Math.floor(audio.sampleRate * 0.03), audio.sampleRate);
+        var ch = noiseBuf.getChannelData(0); for (var n = 0; n < ch.length; n++) ch[n] = Math.random() * 2 - 1;
+      }
+      if (audio.state === 'suspended') { var pr = audio.resume(); if (pr && pr.catch) pr.catch(function () {}); }
+    } catch (e) { audio = null; }
+  }
+  document.addEventListener('pointerdown', initAudio, true); document.addEventListener('keydown', initAudio, true);
+  function tick(on) {                      // on: a slightly brighter tick, off: lower and softer
+    if (!audio || !soundOn || audio.state !== 'running') return;
+    try {
+      var t = audio.currentTime; if (t - lastTick < 0.012) return; lastTick = t;
+      var src = audio.createBufferSource(), bp = audio.createBiquadFilter(), g = audio.createGain(), len = on ? 0.012 : 0.02;
+      src.buffer = noiseBuf; bp.type = 'bandpass'; bp.frequency.value = on ? 3200 : 1800; bp.Q.value = 1.4;
+      g.gain.setValueAtTime(on ? 0.05 : 0.032, t); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      src.connect(bp); bp.connect(g); g.connect(audio.destination); src.start(t); src.stop(t + 0.03);
+    } catch (e) {}
+  }
+  var soundBtn = document.getElementById('sound');
+  soundBtn.addEventListener('click', function () { soundOn = !soundOn; soundBtn.setAttribute('aria-pressed', soundOn ? 'true' : 'false'); if (soundOn) initAudio(); });
+
+  // ---------------------------------------------------------------- music: plays a file chosen from this computer
+  // The track stays on the computer of whoever picks it; it is not stored in or sent with this page.
+  var musicBtn = document.getElementById('music'), musicFile = document.getElementById('musicFile'), player = null;
+  function musicState() { var on = !!player && !player.paused; musicBtn.setAttribute('aria-pressed', on ? 'true' : 'false'); musicBtn.textContent = player ? (on ? 'Music: on' : 'Music: off') : 'Music…'; }
+  function playMusic() { var pr = player.play(); if (pr && pr.then) pr.then(musicState, musicState); else musicState(); }
+  musicBtn.addEventListener('click', function () {
+    if (!player) { musicFile.click(); return; }
+    if (player.paused) playMusic(); else { player.pause(); musicState(); }
+  });
+  musicFile.addEventListener('change', function () {
+    var f = musicFile.files && musicFile.files[0]; if (!f) return;
+    try { player = new Audio(URL.createObjectURL(f)); player.loop = true; player.volume = 0.6; playMusic(); } catch (e) { player = null; musicState(); }
+  });
+
+  // ---------------------------------------------------------------- viewers
+  var viewers = [];
+  var bodyMat = new THREE.MeshStandardMaterial({ color: 0xcbc8c1, roughness: 0.75 });
+  var blobMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(radialCanvas('rgba(0,0,0,0.6)', 'rgba(0,0,0,0)')), transparent: true, depthWrite: false });
+  var GEO = { legs: new THREE.CylinderGeometry(0.13, 0.11, 0.9, 20), torso: new THREE.CylinderGeometry(0.17, 0.15, 0.62, 24), head: new THREE.SphereGeometry(0.11, 24, 18),
+    neck: new THREE.CylinderGeometry(0.05, 0.06, 0.08, 12), ring: new THREE.RingGeometry(0.32, 0.36, 48), blob: new THREE.PlaneGeometry(0.9, 0.9), pick: new THREE.CylinderGeometry(0.38, 0.38, 1.85, 12) };
+  // the opening between panel k and panel k+1, and the points either side of it
+  function gate(k) {
+    var a = panels[k].endOut, b = panels[(k + 1) % PANELS].endIn, M = a.clone().lerp(b, 0.5); M.y = 0;
+    var ang = Math.atan2(M.z, M.x), r = new V3(Math.cos(ang), 0, Math.sin(ang)), tn = new V3(-Math.sin(ang), 0, Math.cos(ang));
+    // the clear channel between two slanted panels runs diagonally: this line keeps 0.38 m free on each side
+    var u = r.add(tn).normalize();
+    return { M: M, out: M.clone().addScaledVector(u, 1.3), inn: M.clone().addScaledVector(u, -1.3) };
+  }
+  var GATES = [2, 3, 1, 4, 2, 3], SPOTS = [55, 100, 20, 150, 235, 300];
+  function arc(from, toAngle, radius) {      // walk round the feather, not through the plinth
+    var a0 = Math.atan2(from.z, from.x), da = ((toAngle - a0 + Math.PI * 3) % TAU) - Math.PI, steps = Math.max(1, Math.ceil(Math.abs(da) / 0.35)), pts = [];
+    for (var s = 1; s <= steps; s++) { var a = a0 + da * s / steps; pts.push(new V3(radius * Math.cos(a), 0, radius * Math.sin(a))); }
+    return pts;
+  }
+  function addViewer() {
+    if (viewers.length >= MAX_VIEWERS) return;
+    var slot = 0; while (viewers.some(function (v) { return v.slot === slot; })) slot++;
+    var g = new THREE.Group();
+    var legs = new THREE.Mesh(GEO.legs, bodyMat); legs.position.y = 0.45;
+    var torso = new THREE.Mesh(GEO.torso, bodyMat); torso.position.y = 1.2;
+    var neck = new THREE.Mesh(GEO.neck, bodyMat); neck.position.y = 1.53;
+    var head = new THREE.Mesh(GEO.head, bodyMat); head.position.y = 1.64;
+    [legs, torso, neck, head].forEach(function (m) { m.castShadow = true; m.receiveShadow = true; });
+    var blob = new THREE.Mesh(GEO.blob, blobMat); blob.rotation.x = -Math.PI / 2; blob.position.y = 0.006;
+    var ringMat = new THREE.MeshBasicMaterial({ color: 0x55555a, side: THREE.DoubleSide });
+    var ring = new THREE.Mesh(GEO.ring, ringMat); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.012;
+    var pick = new THREE.Mesh(GEO.pick, new THREE.MeshBasicMaterial({ visible: false })); pick.position.y = 0.93;
+    g.add(legs, torso, neck, head, blob, ring, pick); g.position.copy(DOOR); scene.add(g);
+    var gt = gate(GATES[slot]), target = SPOTS[slot] * Math.PI / 180;
+    var path = [new V3(gt.out.x * 0.55 + DOOR.x * 0.45, 0, HALL_Z - 0.9), gt.out, gt.M, gt.inn].concat(arc(gt.inn, target, 1.6));
+    var v = { slot: slot, group: g, pick: pick, ringMat: ringMat, path: path, leaving: false, gate: gt, lastIdx: -1 };
+    pick.userData.viewer = v; viewers.push(v); refreshUI();
+  }
+  function removeViewer() {
+    for (var i = viewers.length - 1; i >= 0; i--) if (!viewers[i].leaving) {
+      var v = viewers[i], p = v.group.position, inside = Math.hypot(p.x, p.z) < R_INSIDE + 0.1;
+      v.leaving = true;
+      // from inside: round the feather, out through the same opening. From the hall: round the outside of the ring.
+      v.path = inside
+        ? arc(p, Math.atan2(v.gate.inn.z, v.gate.inn.x), 1.6).concat([v.gate.inn, v.gate.M, v.gate.out, new V3(v.gate.out.x * 0.55 + DOOR.x * 0.45, 0, HALL_Z - 0.9), DOOR.clone()])
+        : arc(p, Math.PI / 2, 4.5).concat([new V3(DOOR.x, 0, HALL_Z - 0.9), DOOR.clone()]);
+      refreshUI(); return;
+    }
+  }
+  function present() { return viewers.filter(function (v) { return !v.leaving; }).length; }
+  var addBtn = document.getElementById('add'), remBtn = document.getElementById('remove'), countEl = document.getElementById('count');
+  function refreshUI() {
+    var n = present(); countEl.textContent = n + (n === 1 ? ' viewer' : ' viewers');
+    addBtn.disabled = viewers.length >= MAX_VIEWERS; remBtn.disabled = n === 0;
+  }
+  addBtn.addEventListener('click', addViewer); remBtn.addEventListener('click', removeViewer);
+
+  // ---------------------------------------------------------------- camera: a small orbit control
+  var VIEWS = { hall: { r: 21, az: 0.9, pol: 0.98, ty: 1.0 }, top: { r: 23.5, az: Math.PI / 2, pol: 0.03, ty: 0 }, inside: { r: 2.35, az: 1.25, pol: 1.5, ty: 1.7 } };
+  var cam = { r: 21, az: 0.9, pol: 0.98, ty: 1.0 }, camGoal = null;
+  function placeCamera() {
+    var s = Math.sin(cam.pol);
+    camera.position.set(cam.r * s * Math.cos(cam.az), cam.ty + cam.r * Math.cos(cam.pol), cam.r * s * Math.sin(cam.az));
+    camera.lookAt(0, cam.ty, 0);
+  }
+  document.querySelectorAll('[data-view]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      camGoal = VIEWS[b.dataset.view];
+      document.querySelectorAll('[data-view]').forEach(function (o) { o.setAttribute('aria-pressed', o === b ? 'true' : 'false'); });
+    });
+  });
+  var beamBtn = document.getElementById('beams');
+  beamBtn.addEventListener('click', function () { showBeams = !showBeams; beamBtn.setAttribute('aria-pressed', showBeams ? 'true' : 'false'); });
+
+  // ---------------------------------------------------------------- pointer: drag a viewer, or drag the view
+  var ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), ground = new THREE.Plane(new V3(0, 1, 0), 0), hit = new V3();
+  var pointers = {}, dragging = null, orbiting = false, last = { x: 0, y: 0 }, pinch = 0;
+  function setNdc(e) { var r = canvas.getBoundingClientRect(); ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(ndc, camera); }
+  function viewerAt(e) {
+    setNdc(e);
+    var hits = ray.intersectObjects(viewers.filter(function (v) { return !v.leaving; }).map(function (v) { return v.pick; }));
+    return hits.length ? hits[0].object.userData.viewer : null;
+  }
+  canvas.addEventListener('pointerdown', function (e) {
+    canvas.setPointerCapture(e.pointerId); pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+    var ids = Object.keys(pointers);
+    if (ids.length === 2) { dragging = null; orbiting = false; pinch = Math.hypot(pointers[ids[0]].x - pointers[ids[1]].x, pointers[ids[0]].y - pointers[ids[1]].y); return; }
+    var v = viewerAt(e);
+    if (v) { dragging = v; v.path = []; } else { orbiting = true; camGoal = null; }
+    last.x = e.clientX; last.y = e.clientY; canvas.classList.add('grabbing');
+  });
+  canvas.addEventListener('pointermove', function (e) {
+    if (pointers[e.pointerId]) { pointers[e.pointerId].x = e.clientX; pointers[e.pointerId].y = e.clientY; }
+    var ids = Object.keys(pointers);
+    if (ids.length === 2) {
+      var dnow = Math.hypot(pointers[ids[0]].x - pointers[ids[1]].x, pointers[ids[0]].y - pointers[ids[1]].y);
+      if (pinch > 0) cam.r = Math.min(36, Math.max(1.6, cam.r * pinch / dnow)); pinch = dnow; return;
+    }
+    if (dragging) {
+      setNdc(e);
+      if (ray.ray.intersectPlane(ground, hit)) {
+        var x = Math.max(-HALL_X + 0.3, Math.min(HALL_X - 0.3, hit.x)), z = Math.max(-HALL_Z + 0.3, Math.min(HALL_Z - 0.3, hit.z));
+        var r = Math.hypot(x, z); if (r < 0.5) { x = x / (r || 1) * 0.5; z = z / (r || 1) * 0.5; if (!r) x = 0.5; }
+        dragging.group.position.set(x, 0, z);
+      }
+    } else if (orbiting) {
+      cam.az += (e.clientX - last.x) * 0.006; cam.pol = Math.min(1.72, Math.max(0.03, cam.pol - (e.clientY - last.y) * 0.005));
+      last.x = e.clientX; last.y = e.clientY;
+    } else if (e.pointerType === 'mouse') {
+      canvas.classList.toggle('over', !!viewerAt(e));
+    }
+  });
+  function release(e) { delete pointers[e.pointerId]; dragging = null; orbiting = false; pinch = 0; canvas.classList.remove('grabbing'); }
+  canvas.addEventListener('pointerup', release); canvas.addEventListener('pointercancel', release);
+  canvas.addEventListener('wheel', function (e) { e.preventDefault(); camGoal = null; cam.r = Math.min(36, Math.max(1.6, cam.r * Math.exp(e.deltaY * 0.0012))); }, { passive: false });
+
+  // ---------------------------------------------------------------- the loop
+  var DOWN = new V3(0, -1, 0);
+  function step(dt) {
+    viewers.forEach(function (v) {                       // walking
+      var p = v.group.position, left = 1.35 * dt;
+      while (v.path.length && left > 0) {
+        var to = v.path[0], dx = to.x - p.x, dz = to.z - p.z, dist = Math.hypot(dx, dz);
+        if (dist <= left) { p.x = to.x; p.z = to.z; left -= dist; v.path.shift(); }
+        else { p.x += dx / dist * left; p.z += dz / dist * left; left = 0; }
+      }
+    });
+    for (var i = viewers.length - 1; i >= 0; i--) if (viewers[i].leaving && !viewers[i].path.length) { scene.remove(viewers[i].group); viewers.splice(i, 1); refreshUI(); }
+
+    lights.forEach(function (l) { l.want = 0; });      // which spotlights are wanted
+    viewers.forEach(function (v) {
+      var p = v.group.position, r = Math.hypot(p.x, p.z), on = r < R_INSIDE;
+      if (on) {
+        var idx = ((Math.round(Math.atan2(p.z, p.x) / TAU * N) % N) + N) % N; lights[idx].want = 1; lights[idx].trig = true; v.ringMat.color.copy(PALETTE[idx]);
+        // a fast move can skip whole slices between two frames: trigger the ones that were passed over
+        if (v.lastIdx >= 0 && v.lastIdx !== idx) {
+          var dIdx = ((idx - v.lastIdx + N + N / 2) % N) - N / 2, sgn = dIdx > 0 ? 1 : -1;
+          if (Math.abs(dIdx) <= 8) for (var m = v.lastIdx + sgn; m !== v.lastIdx + dIdx; m += sgn) lights[((m % N) + N) % N].trig = true;
+        }
+        v.lastIdx = idx;
+      } else { v.ringMat.color.setHex(0x55555a); v.lastIdx = -1; }
+    });
+    lights.forEach(function (l) {
+      // every light runs its own fixed fade: once someone steps into its slice it rises to its peak,
+      // and it starts to dim as soon as it has peaked and nobody is standing in that slice
+      var rising = l.want || l.trig;
+      if (rising && !l.phase) { l.phase = 1; tick(true); } else if (!rising && l.phase) { l.phase = 0; tick(false); }
+      if (rising) { l.ramp = Math.min(1, l.ramp + dt / FADE_UP); if (l.ramp >= 1) l.trig = false; }
+      else l.ramp = Math.max(0, l.ramp - dt / FADE_DOWN);
+      l.level = l.ramp * l.ramp * (3 - 2 * l.ramp);
+      if (Math.abs(l.level - l.drawn) > 0.004) { l.drawn = l.level; l.mat.color.copy(l.color).multiplyScalar(0.25 + 3 * l.level).addScalar(0.35 * l.level); }
+    });
+
+    var on = lights.filter(function (l) { return l.level > 0.004; }).sort(function (a, b) { return b.level - a.level; });
+    pool.forEach(function (slot, ix) {
+      var l = on[ix];
+      if (!l) { slot.spot.intensity = 0; slot.halo.material.opacity = 0; if (!slot.cheap) { slot.spill.intensity = 0; slot.beam.visible = false; } return; }
+      slot.halo.position.copy(l.pos); slot.halo.material.color.copy(l.color); slot.halo.material.opacity = 0.55 * l.level;
+      if (slot.cheap) { slot.spot.position.copy(l.pos); slot.spot.color.copy(l.beamCol); slot.spot.intensity = 3.2 * l.level; return; }
+      slot.spot.position.copy(l.pos); slot.spot.color.copy(l.beamCol); slot.spot.intensity = 2.1 * l.level;
+      slot.spill.position.set(-l.pos.x / R_LIGHT * 3.9, layout === 'raised' ? 2.9 : 1.6, -l.pos.z / R_LIGHT * 3.9); slot.spill.color.copy(l.beamCol); slot.spill.intensity = 0.55 * l.level;
+      slot.beam.visible = showBeams; slot.beam.position.copy(l.pos); slot.beam.quaternion.setFromUnitVectors(DOWN, l.axis);
+      slot.beam.material.color.copy(l.color); slot.beam.material.opacity = 0.035 * l.level;
+      slot.beam.material.clippingPlanes = layout === 'raised' ? [l.cutPlane] : null;
+    });
+
+    if (camGoal) {
+      var kx = Math.min(1, dt * 3.2), close = true;
+      ['r', 'az', 'pol', 'ty'].forEach(function (key) { cam[key] += (camGoal[key] - cam[key]) * kx; if (Math.abs(camGoal[key] - cam[key]) > 0.002) close = false; });
+      if (close) camGoal = null;
+    }
+    placeCamera();
+  }
+  function resize() { var w = window.innerWidth, h = window.innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+  window.addEventListener('resize', resize); resize(); refreshUI();
+  var prev = performance.now();
+  function frame(now) { var dt = Math.min(0.05, (now - prev) / 1000); prev = now; step(dt); renderer.render(scene, camera); requestAnimationFrame(frame); }
+  window.thirtyShadows = { where: function () { return viewers.map(function (v) { var q = v.group.position.clone(); q.y = 1; q.project(camera); return [(q.x + 1) / 2 * window.innerWidth, (1 - q.y) / 2 * window.innerHeight, v.group.position.x, v.group.position.z]; }); },
+    clearance: function () { var best = 99; viewers.forEach(function (v) { panels.forEach(function (pn) { var p = v.group.position, ax = pn.endIn.x, az = pn.endIn.z, bx = pn.endOut.x - ax, bz = pn.endOut.z - az, t = Math.max(0, Math.min(1, ((p.x - ax) * bx + (p.z - az) * bz) / (bx * bx + bz * bz))); best = Math.min(best, Math.hypot(p.x - ax - t * bx, p.z - az - t * bz)); }); }); return best; },
+    levels: function () { return lights.map(function (l) { return Math.round(l.level * 100); }); },
+    lit: function () { return lights.map(function (l, i) { return l.want ? i : -1; }).filter(function (i) { return i >= 0; }); },
+    layout: setLayout, add: addViewer, remove: removeViewer, run: function (sec) { for (var s = 0; s < sec * 30; s++) step(1 / 30); }, advance: function (sec) { for (var s = 0; s < sec * 30; s++) step(1 / 30); renderer.render(scene, camera); },
+    view: function (name) { camGoal = null; var v = typeof name === 'string' ? VIEWS[name] : name; cam.r = v.r; cam.az = v.az; cam.pol = v.pol; cam.ty = v.ty; placeCamera(); renderer.render(scene, camera); } };
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
