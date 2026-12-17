@@ -50,7 +50,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--turquoise);outl
 .switches button::before{content:"";width:11px;height:11px;border:1px solid var(--gold);flex:none}
 .switches button[aria-pressed="true"]{color:var(--paper)}
 .switches button[aria-pressed="true"]::before{background:var(--vermilion);border-color:var(--vermilion)}
-.slide{display:grid;grid-template-columns:54px 1fr 40px;gap:8px;align-items:center}
+.slide{display:grid;grid-template-columns:58px 1fr 40px;gap:8px;align-items:center}
 .slide output{text-align:right;font-variant-numeric:tabular-nums}
 .slide input{width:100%;height:18px;margin:0;background:none;-webkit-appearance:none;appearance:none}
 .slide input::-webkit-slider-runnable-track{height:1px;background:var(--gold)}
@@ -79,9 +79,7 @@ body.folded #fold{display:block}
         <span id="count" aria-live="polite">0 viewers</span>
         <button id="add" type="button" aria-label="Add a viewer">+</button>
       </div>
-      <div class="switches">
-        <button type="button" id="orbit" aria-pressed="true" style="grid-column:1/-1">First viewer circles the feather</button>
-      </div>
+      <label class="slide">Circling <input type="range" id="orbitN" min="0" max="6" step="1" value="1"><output id="oOrbit"></output></label>
       <label class="slide">Lap <input type="range" id="lap" min="10" max="180" step="5" value="60"><output id="oLap"></output></label>
     </section>
 
@@ -692,7 +690,7 @@ body.folded #fold{display:block}
     // walk in through an opening if there is one wide enough; if the enclosure is closed, the figure is placed inside
     var route = routeIn(slot);
     if (!route) g.position.copy(freeSpot(slot));
-    var v = { slot: slot, group: g, pick: pick, ringMat: ringMat, path: route ? route.path : [], leaving: false, gateK: route ? route.k : -1, lastIdx: -1 };
+    var v = { slot: slot, group: g, pick: pick, ringMat: ringMat, path: route ? route.path : [], leaving: false, gateK: route ? route.k : -1, lastIdx: -1, dir: Math.random() < 0.5 ? 1 : -1, dragged: false };
     pick.userData.viewer = v; viewers.push(v); refreshUI();
   }
   function removeViewer() {
@@ -753,10 +751,9 @@ body.folded #fold{display:block}
       document.querySelectorAll('[data-view]').forEach(function (o) { o.setAttribute('aria-pressed', o === b ? 'true' : 'false'); });
     });
   });
-  var orbitOn = true, lapTime = 60, orbitBtn = document.getElementById('orbit'), lapIn = document.getElementById('lap'), fadeIn = document.getElementById('fade'), brightIn = document.getElementById('bright');
-  orbitBtn.addEventListener('click', function () { orbitOn = !orbitOn; orbitBtn.setAttribute('aria-pressed', orbitOn ? 'true' : 'false'); lapIn.disabled = !orbitOn; });
-  function knobs() { lapTime = +lapIn.value; FALL = +fadeIn.value; maxBright = +brightIn.value / 100; document.getElementById('oBright').textContent = brightIn.value + '%'; document.getElementById('oLap').textContent = lapTime + ' s'; document.getElementById('oFade').textContent = FALL.toFixed(1) + ' s'; }
-  lapIn.addEventListener('input', knobs); fadeIn.addEventListener('input', knobs); brightIn.addEventListener('input', knobs); knobs();
+  var orbitCount = 1, lapTime = 60, orbitIn = document.getElementById('orbitN'), lapIn = document.getElementById('lap'), fadeIn = document.getElementById('fade'), brightIn = document.getElementById('bright');
+  function knobs() { orbitCount = +orbitIn.value; document.getElementById('oOrbit').textContent = orbitCount === 0 ? 'none' : orbitCount === 6 ? 'all' : orbitCount; lapIn.disabled = orbitCount === 0; lapTime = +lapIn.value; FALL = +fadeIn.value; maxBright = +brightIn.value / 100; document.getElementById('oBright').textContent = brightIn.value + '%'; document.getElementById('oLap').textContent = lapTime + ' s'; document.getElementById('oFade').textContent = FALL.toFixed(1) + ' s'; }
+  orbitIn.addEventListener('input', knobs); lapIn.addEventListener('input', knobs); fadeIn.addEventListener('input', knobs); brightIn.addEventListener('input', knobs); knobs();
   var beamBtn = document.getElementById('beams');
   beamBtn.addEventListener('click', function () { showBeams = !showBeams; beamBtn.setAttribute('aria-pressed', showBeams ? 'true' : 'false'); });
 
@@ -774,7 +771,7 @@ body.folded #fold{display:block}
     var ids = Object.keys(pointers);
     if (ids.length === 2) { dragging = null; orbiting = false; pinch = Math.hypot(pointers[ids[0]].x - pointers[ids[1]].x, pointers[ids[0]].y - pointers[ids[1]].y); return; }
     var v = viewerAt(e);
-    if (v) { dragging = v; v.path = []; } else { orbiting = true; camGoal = null; }
+    if (v) { dragging = v; v.path = []; v.dragged = true; } else { orbiting = true; camGoal = null; }
     last.x = e.clientX; last.y = e.clientY; canvas.classList.add('grabbing');
   });
   canvas.addEventListener('pointermove', function (e) {
@@ -814,16 +811,17 @@ body.folded #fold{display:block}
         else { p.x += dx / dist * left; p.z += dz / dist * left; left = 0; }
       }
     });
-    // the first viewer keeps walking round the feather on their own; a drag moves them and they carry on from there
-    if (orbitOn) {
-      var first = null; for (var fi = 0; fi < viewers.length; fi++) if (!viewers[fi].leaving) { first = viewers[fi]; break; }
-      if (first && !first.path.length && dragging !== first) {
-        var fp = first.group.position, fr = Math.hypot(fp.x, fp.z), fa = Math.atan2(fp.z, fp.x) + TAU / lapTime * dt;
-        var lo = 0.6, hi = (sizeMode === 'round' ? ROUND_R : R_INSIDE) - 0.45, goal = fr < lo || fr > hi ? RING_R[0] : fr;
-        fr += (goal - fr) * Math.min(1, dt * 2);
-        fp.x = fr * Math.cos(fa); fp.z = fr * Math.sin(fa);
-      }
-    }
+    // the first few viewers keep walking round the feather on their own, each in the direction they picked when
+    // they came in; a drag moves one and they carry on from there. Until dragged, each keeps to their own lane.
+    var lo = 0.6, hi = (sizeMode === 'round' ? ROUND_R : R_INSIDE) - 0.45, circling = 0;
+    viewers.forEach(function (v) {
+      if (v.leaving || circling >= orbitCount) return; circling++;
+      if (v.path.length || dragging === v) return;
+      var fp = v.group.position, fr = Math.hypot(fp.x, fp.z), fa = Math.atan2(fp.z, fp.x) + v.dir * TAU / lapTime * dt;
+      var lane = hi - 0.1 - v.slot * (hi - 0.1 - lo) / 5.5, goal = !v.dragged ? lane : fr < lo || fr > hi ? RING_R[0] : fr;
+      fr += (goal - fr) * Math.min(1, dt * 1.5);
+      fp.x = fr * Math.cos(fa); fp.z = fr * Math.sin(fa);
+    });
     for (var i = viewers.length - 1; i >= 0; i--) if (viewers[i].leaving && !viewers[i].path.length) { scene.remove(viewers[i].group); viewers.splice(i, 1); refreshUI(); }
 
     lights.forEach(function (l) { l.want = 0; });      // which spotlights are wanted
