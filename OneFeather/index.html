@@ -93,6 +93,7 @@ body.folded #fold{display:block}
       </div>
       <p class="info"><span id="layoutName" hidden></span><span id="layoutInfo"></span></p>
       <label class="slide">Fade <input type="range" id="fade" min="0.2" max="8" step="0.1" value="2"><output id="oFade"></output></label>
+      <label class="slide">Bright <input type="range" id="bright" min="10" max="200" step="5" value="100"><output id="oBright"></output></label>
     </section>
 
     <section aria-label="Enclosure">
@@ -365,7 +366,8 @@ body.folded #fold{display:block}
   }
   // in the smaller ring the beams are much narrower and dimmer
   function beamK() { return isSmall() ? 0.55 : 1; }
-  function dimK() { return isSmall() ? 0.45 : 1; }
+  var maxBright = 1;
+  function dimK() { return (isSmall() ? 0.45 : 1) * maxBright; }
   function entry() { return sizeMode === 'round' ? DOOR_ROUND : DOOR; }
   var panels = [], panelCount = 12, panelRot = 32, gateCache = {};
   function ribbon(pts, h, y0) {                 // a vertical sheet following a line of points on the floor
@@ -751,10 +753,10 @@ body.folded #fold{display:block}
       document.querySelectorAll('[data-view]').forEach(function (o) { o.setAttribute('aria-pressed', o === b ? 'true' : 'false'); });
     });
   });
-  var orbitOn = true, lapTime = 60, orbitBtn = document.getElementById('orbit'), lapIn = document.getElementById('lap'), fadeIn = document.getElementById('fade');
+  var orbitOn = true, lapTime = 60, orbitBtn = document.getElementById('orbit'), lapIn = document.getElementById('lap'), fadeIn = document.getElementById('fade'), brightIn = document.getElementById('bright');
   orbitBtn.addEventListener('click', function () { orbitOn = !orbitOn; orbitBtn.setAttribute('aria-pressed', orbitOn ? 'true' : 'false'); lapIn.disabled = !orbitOn; });
-  function knobs() { lapTime = +lapIn.value; FALL = +fadeIn.value; document.getElementById('oLap').textContent = lapTime + ' s'; document.getElementById('oFade').textContent = FALL.toFixed(1) + ' s'; }
-  lapIn.addEventListener('input', knobs); fadeIn.addEventListener('input', knobs); knobs();
+  function knobs() { lapTime = +lapIn.value; FALL = +fadeIn.value; maxBright = +brightIn.value / 100; document.getElementById('oBright').textContent = brightIn.value + '%'; document.getElementById('oLap').textContent = lapTime + ' s'; document.getElementById('oFade').textContent = FALL.toFixed(1) + ' s'; }
+  lapIn.addEventListener('input', knobs); fadeIn.addEventListener('input', knobs); brightIn.addEventListener('input', knobs); knobs();
   var beamBtn = document.getElementById('beams');
   beamBtn.addEventListener('click', function () { showBeams = !showBeams; beamBtn.setAttribute('aria-pressed', showBeams ? 'true' : 'false'); });
 
@@ -857,7 +859,7 @@ body.folded #fold{display:block}
     pool.forEach(function (slot, ix) {
       var l = on[ix];
       if (!l) { slot.spot.intensity = 0; slot.halo.material.opacity = 0; if (!slot.cheap) { slot.spill.intensity = 0; slot.beam.visible = false; } return; }
-      slot.halo.position.copy(l.pos); slot.halo.material.color.copy(l.color); slot.halo.material.opacity = 0.8 * l.level * (0.5 + 0.5 * dimK());
+      slot.halo.position.copy(l.pos); slot.halo.material.color.copy(l.color); slot.halo.material.opacity = 0.8 * l.level * Math.min(1.25, 0.5 + 0.5 * dimK());
       if (slot.cheap) { slot.spot.position.copy(l.pos); slot.spot.color.copy(l.beamCol); slot.spot.intensity = 3.2 * l.level * dimK(); return; }
       slot.spot.position.copy(l.pos); slot.spot.color.copy(l.beamCol); slot.spot.intensity = 2.0 * l.level * dimK();
       var hlen = Math.hypot(l.axis.x, l.axis.z);
@@ -865,7 +867,7 @@ body.folded #fold{display:block}
       slot.spill.target.position.copy(slot.spill.position).add(l.axis);
       slot.spill.color.copy(l.beamCol); slot.spill.intensity = SOFT * l.level * l.cover * dimK();
       slot.beam.visible = showBeams; slot.beam.position.copy(l.pos); slot.beam.quaternion.setFromUnitVectors(DOWN, l.axis);
-      slot.beam.material.color.copy(l.color); slot.beam.material.opacity = 0.05 * l.level * (0.5 + 0.5 * dimK());
+      slot.beam.material.color.copy(l.color); slot.beam.material.opacity = 0.05 * l.level * Math.min(1.25, 0.5 + 0.5 * dimK());
       slot.beam.material.clippingPlanes = layout === 'raised' ? [l.cutPlane] : null;
     });
 
