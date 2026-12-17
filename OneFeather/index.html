@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>One Feather simulation</title>
-<meta name="claude:search" content="Interactive 3D concept simulation of One Feather, a light installation shown at night. A steel feather hangs inside a ring of slanted frosted panels in a dark stone-floored hall; sliders change how many panels there are and how far they are turned open. Add or remove up to six viewers, drag them around, and watch coloured spotlights throw the feather's shadow onto the glowing panels. Lapis, turquoise, gold and vermilion light. Also an art installation mockup, 3D model viewer, light and shadow simulator.">
+<meta name="claude:search" content="Interactive 3D concept simulation of One Feather, a light installation shown at night. A steel feather hangs inside a ring of slanted frosted acrylic panels in a dark stone-floored hall; sliders change how many panels there are and how far they are turned open. Add or remove up to six viewers, drag them around, and watch coloured spotlights throw the feather's shadow onto the glowing panels. Lapis, turquoise, gold and vermilion light. Also an art installation mockup, 3D model viewer, light and shadow simulator.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,500;0,700;1,400&family=Alegreya+Sans:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
@@ -96,7 +96,7 @@ body.folded #fold{display:block}
     </section>
 
     <section aria-label="Enclosure">
-      <h2>Enclosure</h2>
+      <h2>Enclosure <small style="font-style:normal;font-size:12px;color:var(--dim)">5 mm frosted acrylic</small></h2>
       <div class="pick views" role="group" aria-label="Size">
         <button type="button" data-size="6" aria-pressed="true">6 m ring</button>
         <button type="button" data-size="4" aria-pressed="false">4 m ring</button>
@@ -332,7 +332,20 @@ body.folded #fold{display:block}
   // ---------------------------------------------------------------- the twelve frosted panels
   // Frosted glass diffuses light: it glows on both faces wherever a beam lands, so the usual
   // one-sided lighting term is swapped for a two-sided one in this material only.
-  var frost = new THREE.MeshStandardMaterial({ color: 0xf1f3f4, map: tex(grainCanvas(242, 14, 256, 0), 3, 5), roughness: 0.92, metalness: 0, transparent: true, opacity: 0.94, side: THREE.DoubleSide });
+  // The panels are 5 mm frosted (satin) acrylic: an even, almost grain-free sheet with a soft sheen, a little
+  // more see-through than etched glass, and a cut top edge that catches the light.
+  var ACRYLIC_T = 0.005;
+  var frost = new THREE.MeshStandardMaterial({ color: 0xf4f6f7, map: tex(grainCanvas(246, 4, 256, 0), 3, 5), roughness: 0.58, metalness: 0, transparent: true, opacity: 0.9, side: THREE.DoubleSide });
+  var edgeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25, metalness: 0, side: THREE.DoubleSide });
+  function edgeStrip(pts, y) {                // the 5 mm top edge of a sheet, following its line on the floor
+    var pos = [], idx = [];
+    pts.forEach(function (p, i) {
+      var a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], tx = b.x - a.x, tz = b.z - a.z, L = Math.hypot(tx, tz) || 1, nx = -tz / L * ACRYLIC_T / 2, nz = tx / L * ACRYLIC_T / 2;
+      pos.push(p.x - nx, y, p.z - nz, p.x + nx, y, p.z + nz);
+      if (i) { var q = (i - 1) * 2; idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
+    });
+    var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+  }
   frost.onBeforeCompile = function (sh) {
     var chunk = THREE.ShaderChunk.lights_physical_pars_fragment, from = 'float dotNL = saturate( dot( geometry.normal, directLight.direction ) );';
     if (chunk.indexOf(from) < 0) return;
@@ -396,6 +409,7 @@ body.folded #fold{display:block}
     for (var k = 0; k < n; k++) {
       var pts = spiral ? spiralLine(0) : panelLine(k, n, rot, 0), tall = [];
       var glass = new THREE.Mesh(ribbon(pts, P_H, 0.04), frost); glass.receiveShadow = true; scene.add(glass); tall.push({ mesh: glass, y: 0 });
+      var edge = new THREE.Mesh(edgeStrip(pts, P_H + 0.041), edgeMat); scene.add(edge); tall.push({ mesh: edge, y: 0 });
       // an unseen sheet just behind the glass stops the beam from carrying on into the hall
       var block = new THREE.Mesh(ribbon(spiral ? spiralLine(0.05) : panelLine(k, n, rot, 0.05), P_H, 0), blockMat); block.castShadow = true; scene.add(block); tall.push({ mesh: block, y: 0 });
       if (n > 1 || spiral) [pts[0], pts[pts.length - 1]].forEach(function (e) {      // slim steel posts at the two edges
