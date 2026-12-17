@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>One Feather simulation</title>
+<title>One Feather</title>
 <meta name="claude:search" content="Interactive 3D concept simulation of One Feather, a light installation shown at night. A steel feather hangs inside a ring of slanted frosted acrylic panels in a dark stone-floored hall; sliders change how many panels there are and how far they are turned open. Add or remove up to six viewers, drag them around, and watch coloured spotlights throw the feather's shadow onto the glowing panels. Lapis, turquoise, gold and vermilion light. Also an art installation mockup, 3D model viewer, light and shadow simulator.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,500;0,700;1,400&family=Alegreya+Sans:wght@400;500;700&display=swap" rel="stylesheet">
@@ -30,7 +30,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--turquoise);outl
 <canvas id="stage" aria-label="3D view of the installation. Drag a viewer to move them, drag the floor to look around."></canvas>
 
 <style>
-#label{position:fixed;left:16px;top:16px;bottom:16px;width:286px;display:flex;flex-direction:column;background:rgba(16,27,63,.9);border:1px solid var(--lapis-line);padding:5px}
+#label{position:fixed;left:16px;top:16px;width:286px;display:flex;flex-direction:column;background:rgba(16,27,63,.9);border:1px solid var(--lapis-line);padding:5px}
 #label .page{flex:1;min-height:0;overflow-y:auto;border:1px solid var(--gold);padding:14px 16px 12px;display:flex;flex-direction:column;gap:10px}
 #label h1{font:700 28px/1.05 var(--display);margin:0;text-wrap:balance}
 #label .lede{margin:6px 0 0;color:var(--dim);font-size:15px}
@@ -40,7 +40,12 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--turquoise);outl
 .count{display:flex;align-items:center;gap:10px}
 .count button{width:34px;height:34px;border:1px solid var(--gold);font:500 22px/1 var(--display)}
 .count button:hover:not(:disabled){background:rgba(201,164,74,.18)}
-#count{flex:1;text-align:center;font:500 20px/1 var(--display);font-variant-numeric:tabular-nums}
+#count{margin:0 0 10px;font:500 22px/1.1 var(--display);font-variant-numeric:tabular-nums}
+.big{display:grid;gap:10px}
+.big button{min-height:56px;border:1px solid var(--gold);font:600 19px/1.2 var(--body);color:var(--paper);text-align:center}
+.big #add{background:rgba(201,164,74,.2)}
+.big button:hover:not(:disabled){background:rgba(201,164,74,.34)}
+.big button:disabled{opacity:.35}
 .pick{display:flex;flex-wrap:wrap;gap:4px 16px}
 .pick button{padding:3px 0 2px;color:var(--dim);border-bottom:2px solid transparent}
 .pick button:hover:not(:disabled){color:var(--paper)}
@@ -63,40 +68,41 @@ body.folded #label{display:none}
 body.folded #fold{display:block}
 #label .hide{align-self:flex-start;color:var(--dim);border-bottom:1px solid var(--dim);font-size:14px}
 #fail{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:24px;text-align:center}
-@media (max-width:700px){#label{top:auto;right:16px;width:auto;max-height:46%}}
+@media (max-width:700px){#label{top:auto;bottom:16px;right:16px;width:auto;max-height:46%}.big{grid-template-columns:1fr 1fr}}
 </style>
-<aside id="label" aria-label="Controls">
+<aside id="label" aria-label="Visitors">
   <div class="page">
     <header>
       <h1>One Feather</h1>
-      <p class="lede">Add a viewer and drag them around the feather. Drag the floor to look around.</p>
+      <p class="lede">A working model of the installation. Drag a visitor to move them. Drag the floor to look around.</p>
     </header>
-
-    <section aria-label="Viewers">
-      <h2>Viewers</h2>
-      <div class="count">
-        <button id="remove" type="button" aria-label="Remove a viewer">−</button>
-        <span id="count" aria-live="polite">0 viewers</span>
-        <button id="add" type="button" aria-label="Add a viewer">+</button>
+    <section aria-label="Visitors">
+      <p id="count" aria-live="polite">0 visitors</p>
+      <div class="big">
+        <button id="add" type="button">Add a visitor</button>
+        <button id="remove" type="button">Remove a visitor</button>
       </div>
-      <label class="slide">Circling <input type="range" id="orbitN" min="0" max="6" step="1" value="1"><output id="oOrbit"></output></label>
-      <label class="slide">Lap <input type="range" id="lap" min="10" max="180" step="5" value="60"><output id="oLap"></output></label>
     </section>
-
-    <section aria-label="Lights and feather">
-      <h2>Lights and feather</h2>
+  </div>
+</aside>
+<!-- The settings of the working version are fixed for this page: 6 m spiral, 1.2 m feather, 30% brightness, 2 s fade. -->
+<div hidden>
+  <input type="range" id="orbitN" min="0" max="6" step="1" value="0"><output id="oOrbit"></output>
+  <input type="range" id="lap" min="10" max="180" step="5" value="20"><output id="oLap"></output>
+<section aria-label="Lights and feather">
+      
       <div class="pick views" role="group" aria-label="Layout">
         <button type="button" data-layout="original" aria-pressed="true">Lights above</button>
         <button type="button" data-layout="raised" aria-pressed="false">Lights below, shining up</button>
       </div>
       <p class="info"><span id="layoutName" hidden></span><span id="layoutInfo"></span></p>
       <label class="slide">Fade <input type="range" id="fade" min="0.2" max="8" step="0.1" value="2"><output id="oFade"></output></label>
-      <label class="slide">Bright <input type="range" id="bright" min="10" max="200" step="5" value="100"><output id="oBright"></output></label>
-      <label class="slide">Feather <input type="range" id="fscale" min="0" max="4" step="0.1" value="1"><output id="oScale"></output></label>
+      <label class="slide">Bright <input type="range" id="bright" min="10" max="200" step="5" value="30"><output id="oBright"></output></label>
+      <label class="slide">Feather <input type="range" id="fscale" min="0" max="4" step="any" value="1.7143"><output id="oScale"></output></label>
     </section>
 
     <section aria-label="Enclosure">
-      <h2>Enclosure <small style="font-style:normal;font-size:12px;color:var(--dim)">5 mm frosted acrylic</small></h2>
+      
       <div class="pick views" role="group" aria-label="Size">
         <button type="button" data-size="6" aria-pressed="true">6 m ring</button>
         <button type="button" data-size="4" aria-pressed="false">4 m ring</button>
@@ -110,7 +116,7 @@ body.folded #fold{display:block}
     </section>
 
     <section aria-label="View">
-      <h2>View</h2>
+      
       <div class="pick views" role="group" aria-label="Camera">
         <button type="button" data-view="hall" aria-pressed="true">Whole hall</button>
         <button type="button" data-view="top" aria-pressed="false">From above</button>
@@ -125,9 +131,8 @@ body.folded #fold{display:block}
       <input type="file" id="musicFile" accept="audio/*" hidden>
     </section>
 
-    <button type="button" class="hide" id="hide">Hide this panel</button>
-  </div>
-</aside>
+  <button type="button" id="hide"></button>
+</div>
 <button type="button" id="fold">Show controls</button>
 <div id="fail">This page needs WebGL to draw the 3D scene, and it is not available in this browser.</div>
 
@@ -527,7 +532,7 @@ body.folded #fold{display:block}
     F_CENTRE.set(0, H_FEATHER + (raised ? RAISE : 0), 0); featherGroup.position.y = raised ? RAISE : 0;
     var hl = raised ? H_LIGHT_UP : H_LIGHT, railY = raised ? hl - 0.09 : hl + 0.1;
     // the beam is just wide enough to hold the feather, so a smaller ring needs a wider beam
-    var beamAngle = Math.atan((raised ? 0.476 : 0.563) / Math.hypot(R_LIGHT, F_CENTRE.y - hl)) * beamK();
+    var beamAngle = Math.atan((raised ? 0.476 : 0.563) * Math.max(1, featherK) / Math.hypot(R_LIGHT, F_CENTRE.y - hl)) * beamK();   // wide enough to hold the larger feather
     rail.position.y = railY; rail.scale.set(SCALE, SCALE, 1); hangers.forEach(function (h) { h.position.y = railY; h.scale.set(SCALE, HALL_H - railY, SCALE); });
     applyPanelHeight();
     lights.forEach(function (l) {
@@ -718,7 +723,7 @@ body.folded #fold{display:block}
   function present() { return viewers.filter(function (v) { return !v.leaving; }).length; }
   var addBtn = document.getElementById('add'), remBtn = document.getElementById('remove'), countEl = document.getElementById('count');
   function refreshUI() {
-    var n = present(); countEl.textContent = n + (n === 1 ? ' viewer' : ' viewers');
+    var n = present(); countEl.textContent = n + (n === 1 ? ' visitor' : ' visitors');
     addBtn.disabled = viewers.length >= MAX_VIEWERS; remBtn.disabled = n === 0;
   }
   addBtn.addEventListener('click', addViewer); remBtn.addEventListener('click', removeViewer);
@@ -767,7 +772,8 @@ body.folded #fold{display:block}
     });
   });
   var orbitCount = 1, lapTime = 60, orbitIn = document.getElementById('orbitN'), lapIn = document.getElementById('lap'), fadeIn = document.getElementById('fade'), brightIn = document.getElementById('bright'), scaleIn = document.getElementById('fscale');
-  function featherScale(k) {                // the feather grows and shrinks about its own centre; the wire follows its top
+  var featherK = 1;
+  function featherScale(k) { featherK = k;                // the feather grows and shrinks about its own centre; the wire follows its top
     featherMesh.visible = featherWire.visible = k > 0; var q = Math.max(k, 0.001);
     featherMesh.scale.setScalar(q); featherMesh.position.set(0, H_FEATHER * (1 - q), 0);
     var wp = featherWire.geometry.attributes.position; wp.setXYZ(0, 0.12 * q, H_FEATHER + 0.16 * q, 0.07 * q); wp.setX(1, 0.12 * q); wp.setZ(1, 0.07 * q); wp.needsUpdate = true;
@@ -792,7 +798,7 @@ body.folded #fold{display:block}
     var ids = Object.keys(pointers);
     if (ids.length === 2) { dragging = null; orbiting = false; pinch = Math.hypot(pointers[ids[0]].x - pointers[ids[1]].x, pointers[ids[0]].y - pointers[ids[1]].y); return; }
     var v = viewerAt(e);
-    if (v) { dragging = v; v.path = []; v.dragged = true; } else { orbiting = true; camGoal = null; }
+    if (v) { dragging = v; v.path = []; v.dragged = true; v.lapLeft = 0; } else { orbiting = true; camGoal = null; }
     last.x = e.clientX; last.y = e.clientY; canvas.classList.add('grabbing');
   });
   canvas.addEventListener('pointermove', function (e) {
@@ -834,6 +840,11 @@ body.folded #fold{display:block}
     });
     // the first few viewers keep walking round the feather on their own, each in the direction they picked when
     // they came in; a drag moves one and they carry on from there. Until dragged, each keeps to their own lane.
+    viewers.forEach(function (v) {
+      if (!v.lapLeft || v.leaving || v.path.length || dragging === v) return;
+      var da = Math.min(v.lapLeft, TAU / LAP_FIRST * dt), fp = v.group.position, fr = Math.hypot(fp.x, fp.z), fa = Math.atan2(fp.z, fp.x) + da;
+      fp.x = fr * Math.cos(fa); fp.z = fr * Math.sin(fa); v.lapLeft -= da; if (v.lapLeft < 1e-6) v.lapLeft = 0;
+    });
     var lo = 0.6, hi = (sizeMode === 'round' ? ROUND_R : R_INSIDE) - 0.45, circling = 0;
     viewers.forEach(function (v) {
       if (v.leaving || circling >= orbitCount) return; circling++;
@@ -926,6 +937,10 @@ body.folded #fold{display:block}
     // keep the feather centred in the part of the screen the panel leaves free
     if (w > 700 && !document.body.classList.contains('folded')) camera.setViewOffset(w, h, -151, 0, w, h); else camera.clearViewOffset();
     camera.updateProjectionMatrix(); }
+  // this page is fixed on the 6 m spiral and opens with one visitor already inside, walking a single lap
+  var LAP_FIRST = 20;
+  setSize('spiral6'); knobs(); setLayout(layout);
+  (function () { addViewer(); var v = viewers[0], p = new V3(RING_R[0] * Math.cos(1.2), 0, RING_R[0] * Math.sin(1.2)); v.path = []; v.group.position.copy(p); v.lapLeft = TAU; })();
   window.addEventListener('resize', resize); resize(); refreshUI();
   var prev = performance.now();
   function frame(now) { var dt = Math.min(0.05, (now - prev) / 1000); prev = now; step(dt); draw(); requestAnimationFrame(frame); }
