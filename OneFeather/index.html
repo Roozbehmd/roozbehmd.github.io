@@ -69,7 +69,7 @@ body.folded #fold{display:block}
   <div class="page">
     <header>
       <h1>One Feather</h1>
-      <p class="lede">A working model. Add a viewer, drag them around the feather, drag the floor to look around.</p>
+      <p class="lede">Add a viewer and drag them around the feather. Drag the floor to look around.</p>
     </header>
 
     <section aria-label="Viewers">
@@ -95,7 +95,9 @@ body.folded #fold{display:block}
       <div class="pick views" role="group" aria-label="Size">
         <button type="button" data-size="6" aria-pressed="true">6 m ring</button>
         <button type="button" data-size="4" aria-pressed="false">4 m ring</button>
-        <button type="button" data-size="round" aria-pressed="false">Round hall, no panels</button>
+        <button type="button" data-size="spiral6" aria-pressed="false">6 m spiral</button>
+        <button type="button" data-size="spiral4" aria-pressed="false">4 m spiral</button>
+        <button type="button" data-size="round" aria-pressed="false">Round hall</button>
       </div>
       <label class="slide">Angle <input type="range" id="pAngle" min="0" max="90" step="1" value="32"><output id="oAngle"></output></label>
       <label class="slide">Panels <input type="range" id="pCount" min="1" max="30" step="1" value="12"><output id="oCount"></output></label>
@@ -338,7 +340,27 @@ body.folded #fold{display:block}
   // The enclosure is rebuilt whenever the sliders move. One panel is a closed cylinder, two and three are curved
   // arcs, four and more are flat. With the angle at 0 they close the circle exactly; each panel then turns about
   // its own vertical centre line, up to 90 degrees where it stands edge-on to the feather.
-  var layout = 'original', sizeMode = '6', SCALE = 1;      // sizeMode: '6', '4' or 'round'
+  var layout = 'original', sizeMode = '6', SCALE = 1;      // sizeMode: '6', '4', 'spiral6', 'spiral4' or 'round'
+  // The spiral is one continuous panel. It starts 3 m from the feather, moves outwards by SP_GAP over a full
+  // turn and carries on past its own start, so the two layers overlap and the space between them is the way in.
+  var SP_R0 = 3.0, SP_GAP = 1.0, SP_START = 25 * Math.PI / 180, SP_OVER = 50 * Math.PI / 180;   // SP_R0 and SP_GAP are set again in setSize
+  function isSpiral() { return sizeMode === 'spiral6' || sizeMode === 'spiral4'; }
+  function isSmall() { return sizeMode === '4' || sizeMode === 'spiral4'; }
+  function spiralR(a) { return SP_R0 + SP_GAP * (a - SP_START) / TAU; }
+  function spiralLine(push) {
+    var pts = [], end = SP_START + TAU + SP_OVER, segs = Math.ceil((end - SP_START) / (4 * Math.PI / 180));
+    for (var i = 0; i <= segs; i++) { var a = SP_START + (end - SP_START) * i / segs, r = spiralR(a) + push; pts.push({ x: r * Math.cos(a), z: r * Math.sin(a) }); }
+    return pts;
+  }
+  function spiralWalk() {                    // from the hall, along the middle of the overlap, to just inside
+    var pts = [], a0 = SP_START + SP_OVER + 16 * Math.PI / 180, a1 = SP_START - 14 * Math.PI / 180;
+    for (var i = 0; i <= 8; i++) { var a = a0 + (a1 - a0) * i / 8, r = spiralR(a) + SP_GAP / 2; pts.push(new V3(r * Math.cos(a), 0, r * Math.sin(a))); }
+    var ai = SP_START - 30 * Math.PI / 180; pts.push(new V3(2.25 * SCALE * Math.cos(ai), 0, 2.25 * SCALE * Math.sin(ai)));
+    return pts;
+  }
+  // in the smaller ring the beams are much narrower and dimmer
+  function beamK() { return isSmall() ? 0.55 : 1; }
+  function dimK() { return isSmall() ? 0.45 : 1; }
   function entry() { return sizeMode === 'round' ? DOOR_ROUND : DOOR; }
   var panels = [], panelCount = 12, panelRot = 32, gateCache = {};
   function ribbon(pts, h, y0) {                 // a vertical sheet following a line of points on the floor
@@ -364,13 +386,13 @@ body.folded #fold{display:block}
   function buildPanels() {
     panels.forEach(function (pn) { pn.tall.forEach(function (m) { scene.remove(m.mesh); m.mesh.geometry.dispose(); }); });
     panels = []; gateCache = {};
-    var n = sizeMode === 'round' ? 0 : panelCount, rot = n === 1 ? 0 : panelRot * Math.PI / 180;
+    var spiral = isSpiral(), n = sizeMode === 'round' ? 0 : spiral ? 1 : panelCount, rot = n === 1 ? 0 : panelRot * Math.PI / 180;
     for (var k = 0; k < n; k++) {
-      var pts = panelLine(k, n, rot, 0), tall = [];
+      var pts = spiral ? spiralLine(0) : panelLine(k, n, rot, 0), tall = [];
       var glass = new THREE.Mesh(ribbon(pts, P_H, 0.04), frost); glass.receiveShadow = true; scene.add(glass); tall.push({ mesh: glass, y: 0 });
       // an unseen sheet just behind the glass stops the beam from carrying on into the hall
-      var block = new THREE.Mesh(ribbon(panelLine(k, n, rot, 0.05), P_H, 0), blockMat); block.castShadow = true; scene.add(block); tall.push({ mesh: block, y: 0 });
-      if (n > 1) [pts[0], pts[pts.length - 1]].forEach(function (e) {      // slim steel posts at the two edges
+      var block = new THREE.Mesh(ribbon(spiral ? spiralLine(0.05) : panelLine(k, n, rot, 0.05), P_H, 0), blockMat); block.castShadow = true; scene.add(block); tall.push({ mesh: block, y: 0 });
+      if (n > 1 || spiral) [pts[0], pts[pts.length - 1]].forEach(function (e) {      // slim steel posts at the two edges
         var post = new THREE.Mesh(new THREE.BoxGeometry(0.04, P_H + 0.04, 0.04), steel); post.position.set(e.x, (P_H + 0.04) / 2, e.z); scene.add(post); tall.push({ mesh: post, y: (P_H + 0.04) / 2 });
       });
       panels.push({ tall: tall, pts: pts });
@@ -485,7 +507,7 @@ body.folded #fold{display:block}
     F_CENTRE.set(0, H_FEATHER + (raised ? RAISE : 0), 0); featherGroup.position.y = raised ? RAISE : 0;
     var hl = raised ? H_LIGHT_UP : H_LIGHT, railY = raised ? hl - 0.09 : hl + 0.1;
     // the beam is just wide enough to hold the feather, so a smaller ring needs a wider beam
-    var beamAngle = Math.atan((raised ? 0.476 : 0.563) / Math.hypot(R_LIGHT, F_CENTRE.y - hl));
+    var beamAngle = Math.atan((raised ? 0.476 : 0.563) / Math.hypot(R_LIGHT, F_CENTRE.y - hl)) * beamK();
     rail.position.y = railY; rail.scale.set(SCALE, SCALE, 1); hangers.forEach(function (h) { h.position.y = railY; h.scale.set(SCALE, HALL_H - railY, SCALE); });
     applyPanelHeight();
     lights.forEach(function (l) {
@@ -599,6 +621,14 @@ body.folded #fold{display:block}
       var inside = new V3(0, 0, ROUND_R - 0.7);
       return { path: [inside].concat(arc(inside, target, RING_R[0]), [spot]), k: -1 };
     }
+    if (isSpiral()) {            // in through the overlap of the spiral
+      var w = spiralWalk(), last = w[w.length - 1];
+      for (var rs = 0; rs < RING_R.length; rs++) {
+        var sp = [pre({ out: w[0] })].concat(w, arc(last, target, RING_R[rs]), [spot]);
+        if (routeClear([DOOR].concat(sp)) >= BODY) return { path: sp, k: 0 };
+      }
+      return null;
+    }
     for (var q = 0; q < order.length; q++) {
       var g = findGate(order[q]); if (!g || g.c < BODY) continue;
       for (var ri = 0; ri < RING_R.length; ri++) {
@@ -611,9 +641,17 @@ body.folded #fold{display:block}
   function routeOut(v) {
     var p = v.group.position.clone(), order = gateOrder(v.slot);
     if (sizeMode === 'round') return arc(p, Math.PI / 2, RING_R[0]).concat([new V3(0, 0, ROUND_R - 0.7), DOOR_ROUND.clone()]);
-    if (Math.hypot(p.x, p.z) >= R_INSIDE + 0.1) {           // already out in the hall: round the outside of the ring
-      var round = arc(p, Math.PI / 2, R_PANEL + 1.5).concat([new V3(DOOR.x, 0, HALL_Z - 0.9), DOOR.clone()]);
+    if (Math.hypot(p.x, p.z) >= (isSpiral() ? SP_R0 + SP_GAP + 0.3 : R_INSIDE + 0.1)) {           // already out in the hall: round the outside of the ring
+      var round = arc(p, Math.PI / 2, (isSpiral() ? SP_R0 + SP_GAP : R_PANEL) + 1.5).concat([new V3(DOOR.x, 0, HALL_Z - 0.9), DOOR.clone()]);
       return routeClear([p].concat(round)) >= 0.2 ? round : [];
+    }
+    if (isSpiral()) {
+      var w = spiralWalk().reverse(), first = w[0];
+      for (var rs = 0; rs < RING_R.length; rs++) {
+        var sp = arc(p, Math.atan2(first.z, first.x), RING_R[rs]).concat(w, [pre({ out: w[w.length - 1] }), DOOR.clone()]);
+        if (routeClear([p].concat(sp)) >= 0.2) return sp;
+      }
+      return [];
     }
     if (v.gateK >= 0 && v.gateK < panels.length) order = [v.gateK].concat(order);
     for (var q = 0; q < order.length; q++) {
@@ -667,7 +705,7 @@ body.folded #fold{display:block}
   document.getElementById('hide').addEventListener('click', function () { document.body.classList.add('folded'); resize(); });
   document.getElementById('fold').addEventListener('click', function () { document.body.classList.remove('folded'); resize(); });
   function setSize(mode) {
-    sizeMode = mode; SCALE = mode === '4' ? 2 / 3 : 1;
+    sizeMode = mode; SCALE = isSmall() ? 2 / 3 : 1; SP_R0 = 3.0 * SCALE; SP_GAP = isSmall() ? 0.9 : 1.0;   // the way in stays wide enough to walk
     R_PANEL = 3.0 * SCALE; R_LIGHT = 2.55 * SCALE; R_INSIDE = 2.5 * SCALE;
     RING_R = RING_BASE.map(function (r) { return r * SCALE; });
     VIEWS.inside.r = 2.35 * SCALE;
@@ -685,9 +723,9 @@ body.folded #fold{display:block}
     // anyone caught mid-walk by the change is put where they were heading (or taken away if they were leaving)
     viewers.forEach(function (v) { if (v.path.length) { if (!v.leaving) { var e = v.path[v.path.length - 1]; v.group.position.set(e.x, 0, e.z); } v.path = []; } });
     document.getElementById('oAngle').textContent = (panelCount === 1 ? 0 : panelRot) + '\u00b0'; document.getElementById('oCount').textContent = panelCount;
-    document.getElementById('pAngle').disabled = panelCount === 1 || sizeMode === 'round'; document.getElementById('pCount').disabled = sizeMode === 'round';
-    var g = panelCount > 1 && sizeMode !== 'round' ? findGate(0) : null, wide = g ? g.c * 2 : 0;
-    document.getElementById('pInfo').textContent = sizeMode === 'round' ? 'A round room 6 m across. The wall itself takes the shadows. One doorway.'
+    var fixed = sizeMode === 'round' || isSpiral(); document.getElementById('pAngle').disabled = panelCount === 1 || fixed; document.getElementById('pCount').disabled = fixed;
+    var g = panelCount > 1 && !fixed ? findGate(0) : null, wide = g ? g.c * 2 : 0;
+    document.getElementById('pInfo').textContent = isSpiral() ? 'Way in through the overlap, ' + SP_GAP.toFixed(1) + ' m.' : sizeMode === 'round' ? 'A round room 6 m across. The wall takes the shadows.'
       : (panelCount === 1 ? 'One closed cylinder: no way in.'
       : wide >= BODY * 2 ? 'Clear opening about ' + wide.toFixed(2) + ' m.' : wide > 0.05 ? 'Opening about ' + wide.toFixed(2) + ' m: too narrow to walk through.' : 'Closed: no way in.');
   }
@@ -800,15 +838,15 @@ body.folded #fold{display:block}
     pool.forEach(function (slot, ix) {
       var l = on[ix];
       if (!l) { slot.spot.intensity = 0; slot.halo.material.opacity = 0; if (!slot.cheap) { slot.spill.intensity = 0; slot.beam.visible = false; } return; }
-      slot.halo.position.copy(l.pos); slot.halo.material.color.copy(l.color); slot.halo.material.opacity = 0.8 * l.level;
-      if (slot.cheap) { slot.spot.position.copy(l.pos); slot.spot.color.copy(l.beamCol); slot.spot.intensity = 3.2 * l.level; return; }
-      slot.spot.position.copy(l.pos); slot.spot.color.copy(l.beamCol); slot.spot.intensity = 2.0 * l.level;
+      slot.halo.position.copy(l.pos); slot.halo.material.color.copy(l.color); slot.halo.material.opacity = 0.8 * l.level * (0.5 + 0.5 * dimK());
+      if (slot.cheap) { slot.spot.position.copy(l.pos); slot.spot.color.copy(l.beamCol); slot.spot.intensity = 3.2 * l.level * dimK(); return; }
+      slot.spot.position.copy(l.pos); slot.spot.color.copy(l.beamCol); slot.spot.intensity = 2.0 * l.level * dimK();
       var hlen = Math.hypot(l.axis.x, l.axis.z);
       slot.spill.position.set(l.pos.x + l.axis.x / hlen * l.softD, l.pos.y + l.axis.y / hlen * l.softD, l.pos.z + l.axis.z / hlen * l.softD);
       slot.spill.target.position.copy(slot.spill.position).add(l.axis);
-      slot.spill.color.copy(l.beamCol); slot.spill.intensity = SOFT * l.level * l.cover;
+      slot.spill.color.copy(l.beamCol); slot.spill.intensity = SOFT * l.level * l.cover * dimK();
       slot.beam.visible = showBeams; slot.beam.position.copy(l.pos); slot.beam.quaternion.setFromUnitVectors(DOWN, l.axis);
-      slot.beam.material.color.copy(l.color); slot.beam.material.opacity = 0.05 * l.level;
+      slot.beam.material.color.copy(l.color); slot.beam.material.opacity = 0.05 * l.level * (0.5 + 0.5 * dimK());
       slot.beam.material.clippingPlanes = layout === 'raised' ? [l.cutPlane] : null;
     });
 
