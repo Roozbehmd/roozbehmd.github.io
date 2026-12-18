@@ -160,7 +160,9 @@ body.folded #fold{display:block}
   var V3 = THREE.Vector3;
 
   // ---------------------------------------------------------------- palette: lapis, turquoise, gold, vermilion
-  var STOPS = ['#1f3f9c', '#1aa3a6', '#e0b040', '#cf4a2a'].map(function (h) { return new THREE.Color(h); });
+  // Turquoise through gold and saffron to rose and deep red, and back the same way so the ring has no seam:
+  // the colours of Persian tilework and coloured glass, weighted to the warm end that copper reflects best.
+  var STOPS = ['#35b8b0', '#e3b24c', '#f08a1e', '#e0607e', '#b5222c', '#e0607e', '#f08a1e', '#e3b24c'].map(function (h) { return new THREE.Color(h); });
   var PALETTE = [];
   for (var i = 0; i < N; i++) {
     var t = i / N * STOPS.length, j = Math.floor(t) % STOPS.length, f = t - Math.floor(t);
@@ -372,7 +374,7 @@ body.folded #fold{display:block}
   var layout = 'original', sizeMode = '6', SCALE = 1;      // sizeMode: '6', '4', 'spiral6', 'spiral4' or 'round'
   // The spiral is one continuous panel. It starts 3 m from the feather, moves outwards by SP_GAP over a full
   // turn and carries on past its own start, so the two layers overlap and the space between them is the way in.
-  var SP_R0 = 3.0, SP_GAP = 1.0, SP_START = 25 * Math.PI / 180, SP_OVER = 50 * Math.PI / 180;   // SP_R0 and SP_GAP are set again in setSize
+  var SP_R0 = 3.0, SP_GAP = 1.1, SP_START = 25 * Math.PI / 180, SP_OVER = 50 * Math.PI / 180;   // SP_R0 and SP_GAP are set again in setSize
   function isSpiral() { return sizeMode === 'spiral6' || sizeMode === 'spiral4'; }
   function isSmall() { return sizeMode === '4' || sizeMode === 'spiral4'; }
   function spiralR(a) { return SP_R0 + SP_GAP * (a - SP_START) / TAU; }
@@ -736,7 +738,7 @@ body.folded #fold{display:block}
   document.getElementById('hide').addEventListener('click', function () { document.body.classList.add('folded'); resize(); });
   document.getElementById('fold').addEventListener('click', function () { document.body.classList.remove('folded'); resize(); });
   function setSize(mode) {
-    sizeMode = mode; SCALE = isSmall() ? 2 / 3 : 1; SP_R0 = 3.0 * SCALE; SP_GAP = isSmall() ? 0.9 : 1.0;   // the way in stays wide enough to walk
+    sizeMode = mode; SCALE = isSmall() ? 2 / 3 : 1; SP_R0 = 3.0 * SCALE; SP_GAP = isSmall() ? 0.9 : 1.1;   // the way in stays wide enough to walk
     R_PANEL = 3.0 * SCALE; R_LIGHT = 2.55 * SCALE; R_INSIDE = 2.5 * SCALE;
     RING_R = RING_BASE.map(function (r) { return r * SCALE; });
     VIEWS.inside.r = 2.35 * SCALE;
