@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>One Feather</title>
-<meta name="claude:search" content="Interactive 3D concept simulation of One Feather, a light installation shown at night. A copper feather hangs inside a ring of slanted frosted acrylic panels in a dark stone-floored hall; sliders change how many panels there are and how far they are turned open. Add or remove up to six viewers, drag them around, and watch coloured spotlights throw the feather's shadow onto the glowing panels. Lapis, turquoise, gold and vermilion light. Also an art installation mockup, 3D model viewer, light and shadow simulator.">
+<meta name="claude:search" content="Interactive 3D concept simulation of One Feather, a light installation shown at night. A white steel feather hangs inside a ring of slanted frosted acrylic panels in a dark stone-floored hall; sliders change how many panels there are and how far they are turned open. Add or remove up to six viewers, drag them around, and watch coloured spotlights throw the feather's shadow onto the glowing panels. Lapis, turquoise, gold and vermilion light. Also an art installation mockup, 3D model viewer, light and shadow simulator.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,500;0,700;1,400&family=Alegreya+Sans:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
@@ -161,7 +161,7 @@ body.folded #fold{display:block}
 
   // ---------------------------------------------------------------- palette: lapis, turquoise, gold, vermilion
   // Turquoise through gold and saffron to rose and deep red, and back the same way so the ring has no seam:
-  // the colours of Persian tilework and coloured glass, weighted to the warm end that copper reflects best.
+  // the colours of Persian tilework and coloured glass, from turquoise through gold to deep red.
   var STOPS = ['#35b8b0', '#e3b24c', '#f08a1e', '#e0607e', '#b5222c', '#e0607e', '#f08a1e', '#e3b24c'].map(function (h) { return new THREE.Color(h); });
   var PALETTE = [];
   for (var i = 0; i < N; i++) {
@@ -326,10 +326,10 @@ body.folded #fold{display:block}
     var pos = [];
     featherQuads(90).forEach(function (q) { [0, 1, 2, 0, 2, 3].forEach(function (ix) { pos.push(q[ix].x, q[ix].y, q[ix].z); }); });
     var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
-    // Copper, in thirty segments along its length. Some are polished and some are left dull, in an uneven order,
-    // so the surface reads as separate plates with different finishes.
-    var polished = new THREE.MeshStandardMaterial({ color: 0xd27a45, metalness: 0.62, roughness: 0.22, side: THREE.DoubleSide });
-    var dull = new THREE.MeshStandardMaterial({ color: 0x9c5a35, metalness: 0.3, roughness: 0.78, side: THREE.DoubleSide });
+    // White powder-coated steel, in thirty elements along its length. Two slightly different whites, in an uneven
+    // order, keep the elements readable as separate pieces. The colour comes only from the lights.
+    var polished = new THREE.MeshStandardMaterial({ color: 0x8f8e89, metalness: 0.0, roughness: 0.62, side: THREE.DoubleSide });
+    var dull = new THREE.MeshStandardMaterial({ color: 0x7b7a76, metalness: 0.0, roughness: 0.78, side: THREE.DoubleSide });
     var nq = pos.length / 18 - 1, finish = [0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 1];
     for (var sg = 0; sg < 30; sg++) { var q0 = Math.round(sg * nq / 30), q1 = Math.round((sg + 1) * nq / 30); g.addGroup(q0 * 6, (q1 - q0) * 6, finish[sg]); }
     g.addGroup(nq * 6, 6, 1);                // the quill
