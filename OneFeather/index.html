@@ -376,6 +376,13 @@ body.folded #fold{display:block}
   // turn and carries on past its own start, so the two layers overlap and the space between them is the way in.
   var SP_R0 = 3.0, SP_GAP = 1.1, SP_START = 25 * Math.PI / 180, SP_OVER = 50 * Math.PI / 180;   // SP_R0 and SP_GAP are set again in setSize
   function isSpiral() { return sizeMode === 'spiral6' || sizeMode === 'spiral4'; }
+  // How far from the centre a visitor still counts as inside. In a spiral that is the inner face of the wall at their
+  // angle, less a body's half width, so the whole floor inside the wall responds and the way in does not.
+  function insideLimit(p) {
+    if (!isSpiral()) return R_INSIDE;
+    var a = Math.atan2(p.z, p.x); while (a < SP_START) a += TAU; while (a >= SP_START + TAU) a -= TAU;
+    return spiralR(a) - 0.2;
+  }
   function isSmall() { return sizeMode === '4' || sizeMode === 'spiral4'; }
   function spiralR(a) { return SP_R0 + SP_GAP * (a - SP_START) / TAU; }
   function spiralLine(push) {
@@ -866,7 +873,7 @@ body.folded #fold{display:block}
 
     lights.forEach(function (l) { l.want = 0; });      // which spotlights are wanted
     viewers.forEach(function (v) {
-      var p = v.group.position, r = Math.hypot(p.x, p.z), on = r < R_INSIDE;
+      var p = v.group.position, r = Math.hypot(p.x, p.z), on = r < insideLimit(p);
       if (on) {
         var a = Math.atan2(p.z, p.x) / TAU * N, idx = ((Math.round(a) % N) + N) % N;
         // stay with the current light until the viewer is clearly past the boundary, so standing on a line does not flicker
