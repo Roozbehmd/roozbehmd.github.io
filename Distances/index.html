@@ -484,7 +484,7 @@ function speaker(type) { try { if (navigator.audioSession) navigator.audioSessio
 function wakeAudio() { if (!audio && AC) audio = new AC(); if (audio && audio.state !== 'running') return audio.resume(); return Promise.resolve(); }
 // The three figures colour a voice lightly: the woman, the man and the child.
 // tune is a small steady shift in pitch, so a voice is still recognizably its own; cut is how muffled it is.
-const BODY = [{ tune: 1, cut: 420 }, { tune: 0.9, cut: 390 }, { tune: 1.2, cut: 485 }];
+const BODY = [{ tune: 1, cut: 450 }, { tune: 0.9, cut: 420 }, { tune: 1.2, cut: 515 }];
 function repitch(x, rate, ratio) {                  // higher or lower, at the same speed of talking
   if (Math.abs(ratio - 1) < 0.03) return x;
   const n = Math.floor(rate * 0.045), hop = n >> 1, seek = Math.floor(rate * 0.012), len = Math.floor(x.length * ratio), y = new Float32Array(len + n);
@@ -504,20 +504,21 @@ function repitch(x, rate, ratio) {                  // higher or lower, at the s
   return z;
 }
 // Nothing is cut, slowed or bent: the speech keeps its own rhythm and melody, and the same person can be heard in it.
-// It is only sunk below its consonants, as if heard from under water, which is enough to hide the words.
+// One steady filter, the same from start to finish, takes away the sounds that make words understandable,
+// so it still sounds like someone talking but no word can be made out.
 async function blur(clear, rate, body = BODY[0]) {
   const samples = repitch(clear, rate, body.tune), tail = 0.9;
   const out = new OAC(1, Math.ceil((samples.length / rate + tail) * rate), rate);
   const buf = out.createBuffer(1, samples.length, rate); buf.getChannelData(0).set(samples);
   const src = out.createBufferSource(); src.buffer = buf;
-  const cut = [0.54, 1.31].map(q => { const b = out.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = body.cut; b.Q.value = 20 * Math.log10(q); return b; });
+  const cut = [0.52, 0.71, 1.93].map(q => { const b = out.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = body.cut; b.Q.value = 20 * Math.log10(q); return b; });
   const ir = out.createBuffer(1, Math.floor(rate * tail), rate), d = ir.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3.5);
   let en = 0; for (let i = 0; i < d.length; i++) en += d[i] * d[i]; for (let i = 0; i < d.length; i++) d[i] /= Math.sqrt(en);
   const room = out.createConvolver(); room.normalize = false; room.buffer = ir;
   const dry = out.createGain(), wet = out.createGain(); dry.gain.value = 0.9; wet.gain.value = 0.5;
-  src.connect(cut[0]); cut[0].connect(cut[1]);
-  cut[1].connect(dry); cut[1].connect(room); room.connect(wet); dry.connect(out.destination); wet.connect(out.destination);
+  src.connect(cut[0]); cut[0].connect(cut[1]); cut[1].connect(cut[2]);
+  cut[2].connect(dry); cut[2].connect(room); room.connect(wet); dry.connect(out.destination); wet.connect(out.destination);
   src.start();
   const res = await new Promise((ok, no) => { out.oncomplete = e => ok(e.renderedBuffer); const p = out.startRendering(); if (p && p.then) p.then(ok, no); });
   loud(res.getChannelData(0), rate);
