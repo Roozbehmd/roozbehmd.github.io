@@ -326,10 +326,19 @@ body.folded #fold{display:block}
     var pos = [];
     featherQuads(90).forEach(function (q) { [0, 1, 2, 0, 2, 3].forEach(function (ix) { pos.push(q[ix].x, q[ix].y, q[ix].z); }); });
     var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
-    // White powder-coated steel, in thirty elements along its length. Two slightly different whites, in an uneven
+    // Matte white powder-coated steel, in thirty elements along its length. Two slightly different whites, in an uneven
     // order, keep the elements readable as separate pieces. The colour comes only from the lights.
-    var polished = new THREE.MeshStandardMaterial({ color: 0x8f8e89, metalness: 0.0, roughness: 0.62, side: THREE.DoubleSide });
-    var dull = new THREE.MeshStandardMaterial({ color: 0x7b7a76, metalness: 0.0, roughness: 0.78, side: THREE.DoubleSide });
+    var polished = new THREE.MeshStandardMaterial({ color: 0xf5f5f3, metalness: 0.0, roughness: 1.0, side: THREE.DoubleSide });
+    var dull = new THREE.MeshStandardMaterial({ color: 0xe4e4e2, metalness: 0.0, roughness: 1.0, side: THREE.DoubleSide });
+    // A true white under strong light would burn out to plain white on screen. On the feather only, brightness is
+    // rolled off with the hue kept, so it glows in whatever colour is shining on it.
+    [polished, dull].forEach(function (m) {
+      m.onBeforeCompile = function (sh) {
+        sh.fragmentShader = sh.fragmentShader.replace('#include <tonemapping_fragment>',
+          'float hi = max( max( gl_FragColor.r, gl_FragColor.g ), gl_FragColor.b );\n' +
+          'if ( hi > 0.0 ) gl_FragColor.rgb *= ( 1.0 - exp( - 2.8 * hi ) ) / hi;');
+      };
+    });
     var nq = pos.length / 18 - 1, finish = [0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 1];
     for (var sg = 0; sg < 30; sg++) { var q0 = Math.round(sg * nq / 30), q1 = Math.round((sg + 1) * nq / 30); g.addGroup(q0 * 6, (q1 - q0) * 6, finish[sg]); }
     g.addGroup(nq * 6, 6, 1);                // the quill
