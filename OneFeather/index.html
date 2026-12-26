@@ -172,7 +172,7 @@ body.folded #fold{display:block}
   // ---------------------------------------------------------------- renderer, scene, camera
   var canvas = document.getElementById('stage');
   var renderer;
-  try { renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true }); }
+  try { renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, powerPreference: 'high-performance' }); }
   catch (e) { document.getElementById('fail').style.display = 'flex'; return; }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputEncoding = THREE.sRGBEncoding;
@@ -951,9 +951,40 @@ body.folded #fold{display:block}
   } catch (e) { bloom = null; }
   if (!bloom) { glowOn = false; glowBtn.disabled = true; glowBtn.setAttribute('aria-pressed', 'false'); }
   glowBtn.addEventListener('click', function () { glowOn = !glowOn; glowBtn.setAttribute('aria-pressed', glowOn ? 'true' : 'false'); });
+  // Automatic quality: the page times its own frames. If they come too slowly it lowers the resolution a step at a
+  // time and, last, drops the glow. A fast computer never leaves the first step. Some computers cap every page at
+  // 30 frames a second to save power; there a lower quality gains nothing, so the page goes back to the sharper picture.
+  var topRatio = Math.min(window.devicePixelRatio || 1, 2), quality = 0;
+  var QUALITY = [{ ratio: topRatio, glow: true }, { ratio: 1.5, glow: true }, { ratio: 1, glow: true }, { ratio: 1, glow: false }, { ratio: 0.75, glow: false }]
+    .filter(function (q, i) { return i === 0 || q.ratio < topRatio || (q.ratio === topRatio && !q.glow); });
+  var SLOW = 25, slowLimit = SLOW, gaps = [], since = 0, settle = 1, slowRuns = 0, trial = null, age = 0;   // SLOW: milliseconds per frame, 40 a second
+  function setQuality(q) {
+    var ratio = QUALITY[q].ratio; quality = q; gaps = []; since = 0; settle = 0.6; slowRuns = 0;
+    if (renderer.getPixelRatio() !== ratio) { renderer.setPixelRatio(ratio); resize(); }
+  }
+  function watchSpeed(gap) {                 // gap: milliseconds since the last frame
+    age += gap / 1000;
+    if (settle > 0) { settle -= gap / 1000; return; }        // let the page settle after loading or after a change
+    gaps.push(gap); since += gap / 1000;
+    if (since < 1.2 || (gaps.length < 4 && since < 2.5)) return;
+    gaps.sort(function (a, b) { return a - b; });
+    var keep = Math.ceil(gaps.length * 0.9), sum = 0;        // leave out the odd hiccup
+    for (var i = 0; i < keep; i++) sum += gaps[i];
+    var ms = sum / keep; gaps = []; since = 0;
+    if (trial && ms < trial.ms * 0.88) trial = null;         // the last step helped
+    if (ms <= slowLimit) { trial = null; slowRuns = 0; return; }
+    if (trial && quality - trial.from >= 2 || quality === QUALITY.length - 1) {
+      if (trial) { slowLimit = trial.ms * 1.35; var back = trial.from; trial = null; setQuality(back); }   // no gain: undo
+      return;
+    }
+    if (age > 10 && !trial && ++slowRuns < 2) return;        // later on, wait for a second slow reading
+    if (!trial) trial = { from: quality, ms: ms };
+    setQuality(Math.min(quality + (ms > 80 ? 2 : 1), QUALITY.length - 1));      // very slow: two steps at once
+  }
+  document.addEventListener('visibilitychange', function () { gaps = []; since = 0; settle = 0.6; prev = performance.now(); });
   function draw() {
     renderer.render(scene, camera);
-    if (!bloom || !glowOn) return;
+    if (!bloom || !glowOn || !QUALITY[quality].glow) return;
     try { renderer.copyFramebufferToTexture(origin, shot); bloom.render(renderer, null, { texture: shot }, 0, false); }
     catch (e) { bloom = null; glowOn = false; glowBtn.disabled = true; glowBtn.setAttribute('aria-pressed', 'false'); }
   }
@@ -967,11 +998,12 @@ body.folded #fold{display:block}
   (function () { addViewer(); var v = viewers[0], p = new V3(RING_R[0] * Math.cos(1.2), 0, RING_R[0] * Math.sin(1.2)); v.path = []; v.group.position.copy(p); v.lapLeft = TAU; })();
   window.addEventListener('resize', resize); resize(); refreshUI();
   var prev = performance.now();
-  function frame(now) { var dt = Math.min(0.05, (now - prev) / 1000); prev = now; step(dt); draw(); requestAnimationFrame(frame); }
+  function frame(now) { var dt = Math.min(0.05, (now - prev) / 1000); if (!document.hidden) watchSpeed(now - prev); prev = now; step(dt); draw(); requestAnimationFrame(frame); }
   window.thirtyShadows = { where: function () { return viewers.map(function (v) { var q = v.group.position.clone(); q.y = 1; q.project(camera); return [(q.x + 1) / 2 * window.innerWidth, (1 - q.y) / 2 * window.innerHeight, v.group.position.x, v.group.position.z]; }); },
     clearance: function () { var best = 99; viewers.forEach(function (v) { var p = v.group.position; best = Math.min(best, routeClear([p, p])); }); return best; },
     enclosure: function (count, angle) { document.getElementById('pCount').value = count; document.getElementById('pAngle').value = angle; enclosureChanged(); return document.getElementById('pInfo').textContent; },
     levels: function () { return lights.map(function (l) { return Math.round(l.level * 100); }); },
+    quality: function () { return { step: quality, ratio: renderer.getPixelRatio(), glow: glowOn && QUALITY[quality].glow }; },
     lit: function () { return lights.map(function (l, i) { return l.want ? i : -1; }).filter(function (i) { return i >= 0; }); },
     layout: setLayout, size: function (m) { setSize(m); return document.getElementById('pInfo').textContent; }, add: addViewer, remove: removeViewer, run: function (sec) { for (var s = 0; s < sec * 30; s++) step(1 / 30); }, advance: function (sec) { for (var s = 0; s < sec * 30; s++) step(1 / 30); draw(); },
     view: function (name) { camGoal = null; var v = typeof name === 'string' ? VIEWS[name] : name; cam.r = v.r; cam.az = v.az; cam.pol = v.pol; cam.ty = v.ty; placeCamera(); draw(); } };
