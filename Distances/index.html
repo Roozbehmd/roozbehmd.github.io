@@ -44,7 +44,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="head"><b>Distances</b><span>Drag the visitor around the room, then up to a figure. Drag the floor to look around.</span></div>
+<div id="head"><b>Distances</b><span>Drag the visitor around the room. Go right up to a figure to speak to it. Drag the floor to look around.</span></div>
 <div id="tags"></div>
 <div id="bar">
   <div id="rec" hidden><div id="recline"><i></i><span id="recword" role="status">Recording</span></div><div id="meter" aria-hidden="true"></div></div>
@@ -52,7 +52,7 @@
   <button id="add" type="button">Add a visitor</button>
   <button id="rem" type="button">Remove a visitor</button>
   <button id="fill" type="button">Fill the room</button>
-  <button id="speak" type="button">Speak to a figure</button>
+  <button id="speak" type="button" disabled>Speak to a figure</button>
 </div>
 <div id="credit">Voices: LibriVox readers, via <a href="https://www.openslr.org/12/" target="_blank" rel="noopener">LibriSpeech</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>), blurred</div>
 <div id="err">This simulation needs WebGL, which is not available in this browser.</div>
@@ -63,7 +63,7 @@ import * as THREE from 'three';
 /* ------------------------------------------------------------------ setup */
 const ROOM = { w: 8.4, d: 6.6, h: 3.3 };          // metres
 const R_IN = 1.5, R_OUT = 1.7;                 // people counted around a figure (enter / leave), metres
-const R_EAR = 1.05;                            // close enough to speak into the ear
+const R_SPEAK = R_IN / 2;                      // halfway into the circle: close enough to speak to the figure
 const MAX_VISITORS = 15;
 
 const canvas = document.getElementById('c');
@@ -406,10 +406,6 @@ function beat(u, rate) {
 function stepFigures(dt) {
   clock += dt;
   const anyone = visitors.length > 0;
-  for (const v of visitors) if (v.goal) {
-    const p = v.g.position, dx = v.goal.x - p.x, dz = v.goal.z - p.z, d = Math.hypot(dx, dz), s = Math.min(1, dt * 1.7 / (d || 1));
-    p.x += dx * s; p.z += dz * s; if (d < 0.02) v.goal = null;
-  }
   for (const f of figures) { f.closest = Infinity; f.roam = 0; }
   for (const v of visitors) {
     let circled = false, sum = 0;
@@ -612,18 +608,22 @@ function stepVoice(f, dt) {
 async function startSound() { if (!AC || soundOn) return; speaker('playback'); await wakeAudio(); soundOn = true; figures.forEach(f => f.voices.forEach(ready)); }
 for (const ev of ['pointerup', 'keydown']) window.addEventListener(ev, startSound);
 
-function earPair() {                                // who speaks and which figure listens: the chosen visitor, or whoever is nearest
+function earPair() {                                // who can speak to which figure: the chosen visitor first, then whoever is nearest
   let best = null;
-  if (!visitors.length) { const s = freeSpot(); select(addVisitor(s[0], s[1])); syncButtons(); }
-  for (const v of selected ? [selected] : visitors) for (const f of figures) {
-    const d = Math.hypot(v.g.position.x - f.pos.x, v.g.position.z - f.pos.z);
-    if (!best || d < best.d) best = { v, f, d };
-  }
-  if (best.d > R_EAR) {                             // the visitor walks up to the ear
-    const a = Math.atan2(best.v.g.position.z - best.f.pos.z, best.v.g.position.x - best.f.pos.x);
-    best.v.goal = new THREE.Vector3(best.f.pos.x + Math.cos(a) * 0.7, 0, best.f.pos.z + Math.sin(a) * 0.7);
+  for (const v of visitors) for (const f of figures) {
+    const d = Math.hypot(v.g.position.x - f.pos.x, v.g.position.z - f.pos.z), mine = v === selected;
+    if (d <= R_SPEAK && (!best || (mine === best.mine ? d < best.d : mine))) best = { v, f, d, mine };
   }
   return best;
+}
+let asking = false;                                 // waiting for permission to use the microphone
+function syncSpeak() {                              // the button only works from halfway into a circle; stepping back out ends a recording
+  if (recording) {
+    const p = recording.v.g.position, f = recording.f;
+    if (!visitors.includes(recording.v) || Math.hypot(p.x - f.pos.x, p.z - f.pos.z) > R_SPEAK + 0.15) recording.stop();
+  }
+  const off = !recording && (asking || !earPair());
+  if (speakBtn.disabled !== off) speakBtn.disabled = off;
 }
 // bars that rise with the voice, so you can see that you are being heard
 const meterEl = document.getElementById('meter'), wordEl = document.getElementById('recword'), BARS = 21;
@@ -655,23 +655,24 @@ function halve(x, rate) {                           // a lighter copy to work on
 speakBtn.addEventListener('click', async () => {
   if (recording) { recording.stop(); return; }
   if (!AC || !OAC || !navigator.mediaDevices) { note('This browser cannot use the microphone here.'); return; }
-  speakBtn.disabled = true;
+  const pair = earPair(); if (!pair) return;
+  asking = true; syncSpeak();
   await startSound(); await wakeAudio();
   let stream = null;
   speaker('play-and-record');
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { stream = null; }
-  speakBtn.disabled = false;
+  asking = false;
   if (!stream) speaker('playback');
   if (!stream) { note('The microphone is blocked. Allow it for this page in your browser, then try again.', 9000); return; }
   await wakeAudio();
-  const pair = earPair(), f = pair.f;
+  const f = pair.f;
   const src = audio.createMediaStreamSource(stream), tap = audio.createScriptProcessor(4096, 1, 1), parts = [];
   tap.onaudioprocess = e => parts.push(new Float32Array(e.inputBuffer.getChannelData(0)));
   const stopMeter = runMeter(src);
   src.connect(tap); tap.connect(audio.destination);
   for (const o of figures) { hush(o); o.playing = 0; }
   const timer = setTimeout(() => recording && recording.stop(), 20000);
-  recording = { f, stop: async () => {
+  recording = { f, v: pair.v, stop: async () => {
     clearTimeout(timer); stopMeter(); tap.onaudioprocess = null; src.disconnect(); tap.disconnect(); stream.getTracks().forEach(t => t.stop()); speaker('playback');
     recEl.hidden = true; speakBtn.textContent = 'Speak to a figure'; speakBtn.classList.remove('on'); recording = null;
     const all = new Float32Array(parts.reduce((n, p) => n + p.length, 0)); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
@@ -727,7 +728,7 @@ canvas.addEventListener('pointerdown', e => {
     setRay(e);
     const hit = ray.intersectObjects(visitors.map(v => v.hit), false)[0];
     if (hit) {
-      dragging = hit.object.userData.v; dragging.goal = null; select(dragging);
+      dragging = hit.object.userData.v; select(dragging);
       if (ray.ray.intersectPlane(floorPlane, hitPoint)) dragOff.copy(dragging.g.position).sub(hitPoint); else dragOff.set(0, 0, 0);
     } else select(null);
     canvas.classList.add('drag');
@@ -788,6 +789,7 @@ function frame(now) {
   if (paused) return;
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   stepFigures(dt);
+  syncSpeak();
   draw();
 }
 
