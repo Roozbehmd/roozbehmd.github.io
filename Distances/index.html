@@ -144,7 +144,7 @@ const VERT = /* glsl */`
 // with the light source seen blurred through it (brightest where the line of sight passes the core).
 const FRAG = /* glsl */`
   precision highp float;
-  uniform float uI; uniform vec3 uLight; uniform vec3 uFrost;
+  uniform float uI; uniform float uHead; uniform vec3 uLight; uniform vec3 uFrost;
   uniform vec3 uP0; uniform vec3 uP1; uniform vec3 uP2;
   varying vec3 vW; varying vec3 vN; varying vec3 vV;
   float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -163,8 +163,12 @@ const FRAG = /* glsl */`
     vec3 col = uFrost * (0.035 + 0.10 * fres)
              + uLight * e * (0.62 * g + 0.20 * sc + 0.03 + 0.09 * fres)
              + mix(vec3(1.0, 0.95, 0.9), uLight, 0.55) * e * core * 0.30;
+    float h = uHead * 1.2 / (1.0 + 0.62 * uHead);                     // the light in the head
+    float hc = blob(ro, rd, uP2, 0.07), hg = blob(ro, rd, uP2, 0.15);
+    float hs = exp(-length(vW - uP2) * 6.5);
+    col += uLight * h * (0.95 * hc + 0.5 * hg + 0.35 * hs) + mix(vec3(1.0, 0.95, 0.9), uLight, 0.4) * h * hc * 0.45;
     col *= 1.0 + (hash(gl_FragCoord.xy) - 0.5) * 0.10;                  // frost grain
-    float a = clamp(0.40 + 0.32 * fres + uI * (0.8 * g + 0.4 * sc), 0.0, 0.95);
+    float a = clamp(0.40 + 0.32 * fres + uI * (0.8 * g + 0.4 * sc) + uHead * (0.7 * hg + 0.3 * hs), 0.0, 0.95);
     gl_FragColor = vec4(col, a);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -220,7 +224,7 @@ function buildFigure(def, index) {
 
   const tint = new THREE.Color(...def.tint);
   const uniforms = {
-    uI: { value: 0.08 }, uLight: { value: tint.clone() }, uFrost: { value: new THREE.Color(0.60, 0.69, 0.82) },
+    uI: { value: 0.08 }, uHead: { value: 0 }, uLight: { value: tint.clone() }, uFrost: { value: new THREE.Color(0.60, 0.69, 0.82) },
     uP0: { value: new THREE.Vector3() }, uP1: { value: new THREE.Vector3() }, uP2: { value: new THREE.Vector3() },
   };
   const shellMat = new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false });
@@ -271,6 +275,13 @@ function buildFigure(def, index) {
   halo.position.copy(uniforms.uP0.value);
   scene.add(halo);
 
+  const headHalo = new THREE.Sprite(halo.material.clone());
+  headHalo.position.copy(uniforms.uP2.value); headHalo.renderOrder = 30;
+  scene.add(headHalo);
+  const headLamp = new THREE.PointLight(tint, 0, 5, 2);
+  headLamp.position.copy(uniforms.uP2.value);
+  scene.add(headLamp);
+
   const lamp = new THREE.PointLight(tint, 0, 9, 2);
   lamp.position.copy(uniforms.uP0.value);
   scene.add(lamp);
@@ -288,10 +299,10 @@ function buildFigure(def, index) {
   const tag = document.createElement('div'); tag.className = 'tag';
   document.getElementById('tags').appendChild(tag);
 
-  return { def, index, uniforms, pre, shell, halo, lamp, zone, tag,
+  return { def, index, uniforms, pre, shell, halo, lamp, headHalo, headLamp, zone, tag,
     pos: new THREE.Vector3(def.x, 0, def.z),
     inside: new Set(), tagText: '', level: 0, rate: 0.15, phase: index / 3, I: 0.05,
-    listen: 0, heart: null, ear: null, voices: [], playing: 0, wait: 3 + index * 1.5, wave: makeWave(tint, body.localToWorld(new THREE.Vector3(hx + 0.1 * hs, 1.63 + hy, hz))) };
+    head: 0, voices: [], playing: 0, wait: 3 + index * 1.5, wave: makeWave(tint, body.localToWorld(new THREE.Vector3(hx + 0.1 * hs, 1.63 + hy, hz))) };
 }
 
 // three different people standing apart, none of them facing another:
@@ -434,17 +445,18 @@ function stepFigures(dt) {
     const idle = IDLE_BASE + IDLE_PEAK * Math.exp(-(gap * gap) / 0.17);
 
     f.I = (1 - activeMix) * idle + activeMix * active;
-    // listening, shown with light alone: it rises from the heart to the ear, holds still, and swells with the voice it hears.
-    // When the visitor has finished, it sinks back into the heart: the voice is kept.
-    if (!f.heart) { f.heart = f.uniforms.uP0.value.clone(); f.ear = f.wave[0].position.clone(); }
-    const hears = recording && recording.f === f, atEar = people > 0 && f.closest < 0.75;
-    const lift = hears ? 1 : atEar ? 0.3 : 0;
-    f.listen += (lift - f.listen) * (1 - Math.exp(-dt / (hears ? 0.35 : 0.9)));
-    f.heed = (f.heed || 0) + ((hears ? 1 : 0) - (f.heed || 0)) * (1 - Math.exp(-dt / 0.3));
-    f.heard = (f.heard || 0) + (micLevel - (f.heard || 0)) * (1 - Math.exp(-dt / (micLevel > (f.heard || 0) ? 0.07 : 0.22)));
-    f.I += f.heed * (0.34 + 0.95 * f.heard - f.I);
-    f.uniforms.uP0.value.lerpVectors(f.heart, f.ear, f.listen);
-    f.lamp.position.copy(f.uniforms.uP0.value); f.halo.position.copy(f.uniforms.uP0.value);
+    // two lights. The heart is the figure's own heartbeat. The head is for voices only:
+    // listening - the heart goes dark and only the head is lit, rising and falling with the visitor's voice;
+    // playing back - both are lit, the heart beating and the head following the voice it gives back.
+    const listening = !!recording && recording.f === f, speaks = f.playing > 0 && !listening;
+    f.quiet = (f.quiet || 0) + ((listening ? 1 : 0) - (f.quiet || 0)) * (1 - Math.exp(-dt / 0.3));
+    f.I *= 1 - f.quiet;
+    const glow = listening ? 0.16 + (speaking ? 1.3 * micLevel : 0) : speaks ? 0.2 + 0.75 * voiceLevel(f) : 0;
+    f.head += (glow - f.head) * (1 - Math.exp(-dt / (glow > f.head ? 0.07 : listening || speaks ? 0.18 : 0.5)));
+    f.uniforms.uHead.value = f.head;
+    f.headLamp.intensity = f.head * 4.5;
+    f.headHalo.material.opacity = Math.min(0.42, f.head * 0.34);
+    f.headHalo.scale.setScalar(0.55 + 0.55 * Math.min(f.head, 1.5));
     f.uniforms.uI.value = f.I;
     f.lamp.intensity = f.I * 11.0;
     f.halo.material.opacity = Math.min(0.34, f.I * 0.24);
@@ -561,11 +573,18 @@ async function playVoice(f, v, level = VOICE) {
   const b = await ready(v); if (recording) return;
   hush(f);
   const src = audio.createBufferSource(), vol = audio.createGain(); src.buffer = b; vol.gain.value = level; src.connect(vol);
+  if (!f.an) { f.an = audio.createAnalyser(); f.an.fftSize = 1024; f.buf = new Float32Array(1024); }
+  src.connect(f.an);
   if (audio.createStereoPanner) {
     proj.copy(f.uniforms.uP2.value).project(camera);
     const pan = audio.createStereoPanner(); pan.pan.value = Math.max(-0.7, Math.min(0.7, proj.x)); vol.connect(pan); pan.connect(audio.destination);
   } else vol.connect(audio.destination);
   src.start(); f.src = src;
+}
+function voiceLevel(f) {                            // how loud the voice being played back is right now, 0 to 1
+  if (!f.src || !f.an) return 0.45 + 0.25 * Math.sin(clock * 5.2) * Math.sin(clock * 1.9);   // before the first touch there is no sound to follow yet
+  f.an.getFloatTimeDomainData(f.buf); let e = 0; for (const v of f.buf) e += v * v;
+  return Math.min(1, Math.max(0, (10 * Math.log10(e / f.buf.length + 1e-9) + 36) / 30));
 }
 function hush(f) { if (f.src) { try { f.src.stop(); } catch (e) {} f.src = null; } }
 function stepVoice(f, dt) {
@@ -608,7 +627,7 @@ function earPair() {                                // who speaks and which figu
 // bars that rise with the voice, so you can see that you are being heard
 const meterEl = document.getElementById('meter'), wordEl = document.getElementById('recword'), BARS = 21;
 for (let i = 0; i < BARS; i++) meterEl.appendChild(document.createElement('b'));
-let micLevel = 0;
+let micLevel = 0, speaking = false;
 function runMeter(src) {
   const an = audio.createAnalyser(); an.fftSize = 1024; src.connect(an);
   const buf = new Float32Array(an.fftSize), past = new Array(BARS).fill(0), began = performance.now(); let on = true, heard = began, any = false, tick = 0;
@@ -618,13 +637,14 @@ function runMeter(src) {
     const db = 10 * Math.log10(e / buf.length + 1e-9), l = Math.min(1, Math.max(0, (db + 52) / 40));
     micLevel = l > micLevel ? l : micLevel + (l - micLevel) * 0.18;
     if (micLevel > 0.22) { heard = now; any = true; }
+    speaking = any && now - heard < 700;
     if (now - tick > 55) { tick = now; past.pop(); past.unshift(micLevel); }   // the newest sound is in the middle and runs outward
     past[0] = micLevel;
     for (let i = 0; i < BARS; i++) { const h = past[Math.abs(i - (BARS >> 1)) * 2 % BARS] || 0, b = meterEl.children[i]; b.style.height = (5 + 29 * h) + 'px'; b.className = h > 0.85 ? 'hot' : h > 0.12 ? 'lit' : ''; }
     wordEl.textContent = now - heard < 1600 && any ? 'Recording, I can hear you' : now - began < 1500 ? 'Recording, speak now' : 'Recording, speak a little louder';
   };
   requestAnimationFrame(step);
-  return () => { on = false; micLevel = 0; an.disconnect(); };
+  return () => { on = false; micLevel = 0; speaking = false; an.disconnect(); };
 }
 function halve(x, rate) {                           // a lighter copy to work on
   if (rate < 40000) return [x, rate];
