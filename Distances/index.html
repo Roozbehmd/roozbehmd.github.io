@@ -460,12 +460,12 @@ function pitchOf(x, rate) {                         // the usual pitch of a voic
   if (rate > 15000) { const h = new Float32Array(x.length >> 1); for (let i = 0; i < h.length; i++) h[i] = (x[2 * i] + x[2 * i + 1]) / 2; x = h; rate /= 2; }
   const w = Math.floor(rate * 0.04), lo = Math.floor(rate / 400), hi = Math.floor(rate / 70), found = [];
   let top = 0; for (let a = 0; a + w < x.length; a += w) { let e = 0; for (let i = 0; i < w; i++) e += x[a + i] * x[a + i]; top = Math.max(top, e); }
-  const step = Math.max(w, Math.floor(x.length / 90));
+  const step = Math.max(w, Math.floor(x.length / 160));
   for (let a = 0; a + w + hi < x.length; a += step) {
     let e = 0; for (let i = 0; i < w; i++) e += x[a + i] * x[a + i];
     if (e < top * 0.12) continue;
     let best = 0, at = 0; const cs = [];
-    for (let k = lo; k <= hi; k++) { let c = 0, n = 0; for (let i = 0; i < w; i += 2) { c += x[a + i] * x[a + i + k]; n += x[a + i + k] * x[a + i + k]; } c /= Math.sqrt(e / 2 * n) + 1e-9; cs.push(c); if (c > best) best = c; }
+    for (let k = lo; k <= hi; k++) { let c = 0, n = 0; for (let i = 0; i < w; i++) { c += x[a + i] * x[a + i + k]; n += x[a + i + k] * x[a + i + k]; } c /= Math.sqrt(e * n) + 1e-9; cs.push(c); if (c > best) best = c; }
     if (best < 0.6) continue;
     for (let k = 1; k < cs.length - 1; k++) if (cs[k] > best * 0.9 && cs[k] >= cs[k - 1] && cs[k] >= cs[k + 1]) { at = k + lo; break; }
     if (at) found.push(rate / at);
@@ -514,7 +514,7 @@ function unword(x, rate) {                          // cut in the middle of each
   return y;
 }
 async function blur(clear, rate, body = BODY[0]) {
-  const ratio = Math.min(1.9, Math.max(0.55, body.pitch / pitchOf(clear, rate)));
+  const ratio = Math.min(2.8, Math.max(0.5, body.pitch / pitchOf(clear, rate)));
   const samples = repitch(unword(clear, rate), rate, ratio);
   const tail = 0.7, out = new OAC(1, Math.ceil((samples.length / rate + tail) * rate), rate);
   const buf = out.createBuffer(1, samples.length, rate); buf.getChannelData(0).set(samples);
@@ -771,7 +771,7 @@ if (hot && hot.snapshot) hot.snapshot(() => ({ v: visitors.map(v => [v.g.positio
 if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
 
 // for checking the page frame by frame
-window.__sim = { voiceTest: { blur, murmur, ready, BODY, pitchOf }, fillRoom, cam: camera, figures, visitors, view, step: stepFigures, draw, addVisitor, pause: p => { paused = p; } };
+window.__sim = { voiceTest: { blur, murmur, ready, BODY, pitchOf, repitch, unword }, fillRoom, cam: camera, figures, visitors, view, step: stepFigures, draw, addVisitor, pause: p => { paused = p; } };
 </script>
 </body>
 </html>
