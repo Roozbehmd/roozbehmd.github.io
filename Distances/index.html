@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Distances</title>
-<meta name="claude:search" content="A 3D simulation of a light installation: three life-size frosted, translucent human figures of different ages standing apart in a dark room at night. Add, remove and drag visitors around the floor; each figure shines in four steps by how many visitors stand around it, with four or more at full brightness. When nobody is near, the three breathe softly, each in its own soft colour (red, blue, green), and share a fixed amount of light by how many visits each has had. Built with three.js; an interactive art installation mockup.">
+<meta name="description" content="Distances: an interactive installation of three life-size translucent figures that respond to people with light and sound. A 3D simulation.">
+<meta name="claude:search" content="A 3D simulation of Distances, a light and sound installation: three life-size translucent human figures standing apart in a dark room. With no one near, a pulse of light travels from figure to figure. A visitor in the room gives all three a faint, slow heartbeat; inside one figure's circle the other two stop, and the heartbeat quickens until the visitor is right beside it. One person brings a dim glow and five bring full light. Visitors can speak into a figure's ear, and it plays the voice back to others, blurred as if underwater. Built with three.js.">
 <style>
   html, body { margin: 0; height: 100%; background: #050609; overflow: hidden; }
   body { font: 13px/1.4 -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: #c9c6bf;
@@ -14,12 +15,17 @@
   #head { position: fixed; left: 16px; top: 14px; right: 16px; pointer-events: none; }
   #head b { font-weight: 500; letter-spacing: .02em; color: #dedad2; }
   #head span { display: block; margin-top: 2px; color: #7d7b76; font-size: 12px; }
-  #bar { position: fixed; left: 0; right: 0; bottom: 18px; display: flex; justify-content: center; gap: 10px; pointer-events: none; }
+  #bar { position: fixed; left: 0; right: 0; bottom: 18px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 0 12px; pointer-events: none; }
   #bar button { pointer-events: auto; font: inherit; color: #dedad2; background: rgba(10,11,15,.72);
-                border: 1px solid #4a4944; padding: 10px 16px; min-width: 132px; cursor: pointer; border-radius: 0; }
+                border: 1px solid #4a4944; padding: 10px 14px; min-width: 128px; min-height: 42px; cursor: pointer; border-radius: 0; }
+  #bar button.on { color: #14130f; background: #dedad2; border-color: #dedad2; }
+  #bar button:focus-visible { outline: 2px solid #dedad2; outline-offset: 2px; }
+  @media (max-width: 520px) { #bar { padding: 0 8px; } #bar button { min-width: 0; padding: 10px 9px; } }
+  #note { width: 100%; text-align: center; color: #c9c6bf; font-size: 13px; min-height: 18px; opacity: 0; transition: opacity .3s; text-shadow: 0 1px 6px #000; }
+  #note.show { opacity: 1; }
   #bar button:active { background: #1d1e23; }
   #bar button:disabled { color: #55544f; border-color: #2b2b29; cursor: default; }
-  .tag { position: fixed; left: 0; top: 0; font-size: 11px; color: #8a8780; white-space: nowrap; pointer-events: none;
+  .tag { position: fixed; left: 0; top: 0; font-size: 12px; line-height: 1.35; color: #cfccc4; white-space: pre; text-align: center; text-shadow: 0 0 4px #000, 0 0 8px #000; pointer-events: none;
          transform: translate(-50%, 0); will-change: transform; }
   #err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; padding: 24px; text-align: center; }
 </style>
@@ -27,11 +33,15 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="head"><b>Distances</b><span>Drag a visitor to move it. Drag the floor to look around.</span></div>
+<div id="head"><b>Distances</b><span>Drag the visitor around the room, then up to a figure. Drag the floor to look around.</span></div>
 <div id="tags"></div>
 <div id="bar">
+  <div id="note" role="status"></div>
   <button id="add" type="button">Add a visitor</button>
   <button id="rem" type="button">Remove a visitor</button>
+  <button id="fill" type="button">Fill the room</button>
+  <button id="speak" type="button">Speak to a figure</button>
+  <button id="sound" type="button" aria-pressed="false">Sound is off</button>
 </div>
 <div id="err">This simulation needs WebGL, which is not available in this browser.</div>
 
@@ -40,8 +50,9 @@ import * as THREE from 'three';
 
 /* ------------------------------------------------------------------ setup */
 const ROOM = { w: 8.4, d: 6.6, h: 3.3 };          // metres
-const R_IN = 1.5, R_OUT = 1.75;                // sensing distance (enter / leave), metres
-const MAX_VISITORS = 12;
+const R_IN = 1.5, R_OUT = 1.7;                 // people counted around a figure (enter / leave), metres
+const R_EAR = 1.05;                            // close enough to speak into the ear
+const MAX_VISITORS = 15;
 
 const canvas = document.getElementById('c');
 let renderer;
@@ -63,6 +74,7 @@ const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 80);
 /* ------------------------------------------------------------------- room */
 scene.add(new THREE.HemisphereLight(0x33415f, 0x0b0b0e, 1.5));
 
+const proj = new THREE.Vector3();
 const floor = new THREE.Mesh(
   new THREE.PlaneGeometry(ROOM.w, ROOM.d),
   new THREE.MeshStandardMaterial({ color: 0x6a6b70, roughness: 0.58, metalness: 0.0 }));
@@ -166,7 +178,22 @@ const shadowTex = (() => {
   return new THREE.CanvasTexture(cv);
 })();
 
-const LIGHT = new THREE.Color(1.0, 0.68, 0.38);
+// two soft rings that open from the ear while a figure plays back a voice
+const waveTex = (() => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const g = cv.getContext('2d');
+  g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = 2.5; g.shadowColor = '#fff'; g.shadowBlur = 7;
+  g.beginPath(); g.arc(64, 64, 54, 0, Math.PI * 2); g.stroke();
+  return new THREE.CanvasTexture(cv);
+})();
+function makeWave(tint, ear) {
+  return [0, 0.5].map(offset => {
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: waveTex, color: tint, transparent: true,
+      blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, opacity: 0, fog: false }));
+    m.position.copy(ear); m.renderOrder = 40; m.userData.offset = offset;
+    scene.add(m); return m;
+  });
+}
 
 function buildFigure(def, index) {
   const root = new THREE.Group();
@@ -251,8 +278,8 @@ function buildFigure(def, index) {
 
   return { def, index, uniforms, pre, shell, halo, lamp, zone, tag,
     pos: new THREE.Vector3(def.x, 0, def.z),
-    inside: new Set(), count: 0, shown: -1,
-    level: 0, share: 1 / 3, I: 0.1 };
+    inside: new Set(), tagText: '', level: 0, rate: 0.15, phase: index / 3, I: 0.05,
+    voices: [], playing: 0, wait: 3 + index * 1.5, wave: makeWave(tint, body.localToWorld(new THREE.Vector3(hx + 0.1 * hs, 1.63 + hy, hz))) };
 }
 
 // three different people standing apart, none of them facing another:
@@ -305,6 +332,14 @@ function removeVisitor(v) {
   for (const f of figures) f.inside.delete(v.id);
   if (selected === v) selected = null;
 }
+// five people standing around each figure
+function fillRoom() {
+  while (visitors.length) removeVisitor(visitors[visitors.length - 1]);
+  for (const f of figures) for (let i = 0; i < 5; i++) {
+    const a = i / 5 * Math.PI * 2 + 0.5 + f.index, q = 0.98 + (i % 2) * 0.16;
+    addVisitor(f.pos.x + Math.cos(a) * q, f.pos.z + Math.sin(a) * q);
+  }
+}
 function select(v) { selected = v; for (const o of visitors) o.ring.material.opacity = o === v ? 0.8 : 0.22; }
 function freeSpot() {                              // a place to appear, away from the figures and from other visitors
   const spots = [[0, 2.5], [-1.7, 2.3], [1.0, 2.7], [-3.4, 1.9], [-0.8, 0.9], [0.6, 0.4], [3.5, -1.6], [-3.6, -2.4], [3.4, 2.7], [-1.1, -2.7], [-2.6, 2.6], [2.2, 2.9], [-3.7, 0.9], [3.7, -0.4], [-0.3, 1.7], [0.9, 1.4]];
@@ -314,57 +349,221 @@ function freeSpot() {                              // a place to appear, away fr
     let d = 99; for (const v of visitors) d = Math.min(d, Math.hypot(s[0] - v.g.position.x, s[1] - v.g.position.z));
     if (d > bestD) { bestD = d; best = s; }
   }
-  return best;
+  return bestD > 0.4 ? best : [best[0] + (Math.random() - 0.5) * 1.2, best[1] - Math.random() * 0.8];
 }
 const addBtn = document.getElementById('add'), remBtn = document.getElementById('rem');
-function syncButtons() { addBtn.disabled = visitors.length >= MAX_VISITORS; remBtn.disabled = visitors.length === 0; }
+const fillBtn = document.getElementById('fill');
+function syncButtons() {
+  addBtn.disabled = visitors.length >= MAX_VISITORS; remBtn.disabled = visitors.length === 0;
+  fillBtn.textContent = visitors.length >= MAX_VISITORS ? 'Empty the room' : 'Fill the room';
+}
+fillBtn.addEventListener('click', () => {
+  if (visitors.length >= MAX_VISITORS) while (visitors.length) removeVisitor(visitors[visitors.length - 1]);
+  else fillRoom();
+  select(null); syncButtons();
+});
 addBtn.addEventListener('click', () => { const s = freeSpot(); const v = addVisitor(s[0], s[1]); if (v) select(v); syncButtons(); });
 remBtn.addEventListener('click', () => { const v = selected || visitors[visitors.length - 1]; if (v) removeVisitor(v); select(null); syncButtons(); });
 
 /* ------------------------------------------------------ the light behaviour */
-const FULL = 4;                                     // visitors around one figure for full brightness
-const ACTIVE_MAX = 1.25;                            // light level at full brightness
-const IDLE_TOTAL = 0.30;                            // the light the three share when the room is empty
-const IDLE_BREATH = 6.5, IDLE_DEPTH = 0.55;         // idle breathing: seconds per breath, and how deep
-const ACTIVE_BREATH = 4.2, ACTIVE_DEPTH = 0.5;     // active breathing: a little quicker, around the level set by the head count
+const FULL = 5;                                     // people around one figure for full light
+const ACTIVE_MAX = 1.3;                             // light level at full brightness
+const IDLE_BASE = 0.03, IDLE_PEAK = 0.46;           // empty room: a pulse travels from figure to figure
+const IDLE_STEP = 2.4;                              // seconds for the pulse to pass from one figure to the next
+const EDGE = 0.42, FASTEST = 1.75;                  // heartbeats per second at the edge of a circle, and right beside the figure
 let activeMix = 0, clock = 0;
+// one heartbeat, u from 0 to 1: two soft beats when slow, closing into a single beat when fast (so it never flickers)
+function beat(u, rate) {
+  if (u < 0 || u > 1) return 0;
+  const g = (c, w) => Math.exp(-((u - c) * (u - c)) / (w * w));
+  const two = Math.min(1, Math.max(0, (1.15 - rate) / 0.4));
+  return g(0.40 - 0.16 * two, 0.20 - 0.07 * two) + 0.62 * two * g(0.60, 0.15);
+}
 function stepFigures(dt) {
   clock += dt;
-  let anyone = false, total = 0;
-  for (const f of figures) {
-    for (const v of visitors) {                     // a little hysteresis so the edge of the zone does not flicker
-      const d = Math.hypot(v.g.position.x - f.pos.x, v.g.position.z - f.pos.z);
-      const was = f.inside.has(v.id);
-      if (!was && d < R_IN) { f.inside.add(v.id); f.count++; }   // each new visitor adds one visit to this figure's memory
-      else if (was && d > R_OUT) f.inside.delete(v.id);
-    }
-    if (f.inside.size > 0) anyone = true;
-    total += f.count;
+  const anyone = visitors.length > 0;
+  for (const f of figures) { f.closest = Infinity; f.roam = 0; }
+  for (const v of visitors) {
+    let circled = false, sum = 0;
+    const ds = figures.map(f => Math.hypot(v.g.position.x - f.pos.x, v.g.position.z - f.pos.z));
+    figures.forEach((f, i) => {                     // a little hysteresis so the edge of a circle does not flicker
+      const d = ds[i], was = f.inside.has(v.id);
+      if (!was && d < R_IN) f.inside.add(v.id); else if (was && d > R_OUT) f.inside.delete(v.id);
+      if (f.inside.has(v.id)) { circled = true; f.closest = Math.min(f.closest, d); }
+      sum += 1 / (d * d);
+    });
+    // in the room but in no circle: all three beat faintly, the nearer one faster and the other two slower
+    if (!circled) figures.forEach((f, i) => { f.roam = Math.max(f.roam, 0.05 + 0.52 * Math.pow(1 / (ds[i] * ds[i]) / sum, 1.35)); });
   }
-  // as soon as one visitor stands by any figure, the idle breathing gives way to the active light
-  activeMix += ((anyone ? 1 : 0) - activeMix) * (1 - Math.exp(-dt / (anyone ? 0.7 : 2.5)));
+  activeMix += ((anyone ? 1 : 0) - activeMix) * (1 - Math.exp(-dt / (anyone ? 0.6 : 2.2)));
+  const at = (clock / IDLE_STEP) % 3;
   for (const f of figures) {
-    // active: 0 to 4, one step per visitor around this figure, the same scale for all three
-    const target = Math.min(f.inside.size, FULL);
-    f.level += (target - f.level) * (1 - Math.exp(-dt / (target > f.level ? 0.6 : 1.6)));
-    const abreath = 0.5 - 0.5 * Math.cos(clock * Math.PI * 2 / ACTIVE_BREATH + f.index * 1.7);
-    const active = ACTIVE_MAX * f.level / FULL * (1 - ACTIVE_DEPTH + ACTIVE_DEPTH * abreath);
+    // inside a circle the heartbeat rises with every step, and is fastest right beside the figure
+    const people = Math.min(f.inside.size, FULL);
+    const x = people > 0 ? Math.min(1, Math.max(0, (R_IN - f.closest) / (R_IN - 0.55))) : 0;
+    const want = people > 0 ? Math.max(f.roam, EDGE + (FASTEST - EDGE) * Math.pow(x, 1.15)) : f.roam;
+    if (want > 0) f.rate += (want - f.rate) * (1 - Math.exp(-dt / 0.3));
+    // brightness follows the number of people: one is dim, five or more is full; a visitor elsewhere in the room gives a faint light
+    const goal = people > 0 ? 0.36 + 0.64 * (people - 1) / (FULL - 1) : f.roam > 0 ? 0.17 + 0.16 * f.roam : 0;
+    f.level += (goal - f.level) * (1 - Math.exp(-dt / (goal > f.level ? 0.5 : 0.7)));
+    f.phase = (f.phase + dt * f.rate) % 1;
+    const part = Math.min(0.96, 1.1 * f.rate + 0.3);                  // how much of the cycle the beat takes; the rest is stillness
+    const pulse = beat(f.phase / part, f.rate);
+    const rest = people > 0 ? 0.16 + 0.34 * (people - 1) / (FULL - 1) : 0.08;   // light left between beats
+    f.rest = (f.rest || 0.08) + (rest - (f.rest || 0.08)) * (1 - Math.exp(-dt / 0.5));
+    const active = ACTIVE_MAX * f.level * (f.rest + (1 - f.rest) * pulse);
 
-    // idle: a fixed amount of light, shared by each figure's part of the remembered visits (equal thirds when there are none)
-    const share = total > 0 ? f.count / total : 1 / 3;
-    f.share += (share - f.share) * (1 - Math.exp(-dt / 2.0));
-    const breath = 0.5 - 0.5 * Math.cos(clock * Math.PI * 2 / IDLE_BREATH + f.index * 0.9);
-    const idle = IDLE_TOTAL * f.share * (1 - IDLE_DEPTH + 2 * IDLE_DEPTH * breath);
+    let gap = Math.abs(at - f.index); gap = Math.min(gap, 3 - gap);
+    const idle = IDLE_BASE + IDLE_PEAK * Math.exp(-(gap * gap) / 0.17);
 
     f.I = (1 - activeMix) * idle + activeMix * active;
     f.uniforms.uI.value = f.I;
     f.lamp.intensity = f.I * 11.0;
     f.halo.material.opacity = Math.min(0.34, f.I * 0.24);
     f.halo.scale.setScalar(1.2 + 1.3 * Math.min(f.I, 1.5));
-    f.zone.material.opacity = 0.05 + 0.025 * Math.min(f.inside.size, FULL);
-    if (f.shown !== f.count) { f.shown = f.count; f.tag.textContent = f.count === 1 ? '1 visit' : f.count + ' visits'; }
+    f.zone.material.opacity = 0.05 + 0.02 * people + 0.10 * activeMix * pulse * Math.min(1, f.level * 3);
+    stepVoice(f, dt);
+    const n = f.inside.size, bpm = Math.round(f.rate * 60);
+    const t = !anyone ? '' : want > 0 ? (n ? (n === 1 ? '1 person, ' : n + ' people, ') : '') + bpm + ' beats a minute' + (f.playing > 0 ? '\nplaying back a voice' : '') : 'still';
+    if (f.tagText !== t) { f.tagText = t; f.tag.textContent = t; }
   }
 }
+
+/* --------------------------------------------------------------- the voices */
+// Each figure remembers what is said into its ear and plays it back later to other people, blurred as if underwater.
+// Only the blurred version is kept, in this page's memory. Nothing is sent anywhere, and closing the page erases it.
+const AC = window.AudioContext || window.webkitAudioContext, OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+let audio = null, soundOn = false, recording = null;
+const noteEl = document.getElementById('note'), speakBtn = document.getElementById('speak'), soundBtn = document.getElementById('sound');
+let noteTimer = 0;
+function note(t, ms = 6000) { noteEl.textContent = t; noteEl.classList.add('show'); clearTimeout(noteTimer); if (ms) noteTimer = setTimeout(() => noteEl.classList.remove('show'), ms); }
+
+function wakeAudio() { if (!audio && AC) audio = new AC(); if (audio && audio.state !== 'running') return audio.resume(); return Promise.resolve(); }
+async function blur(samples, rate) {
+  const slow = 0.88, tail = 1.6, out = new OAC(1, Math.ceil((samples.length / rate / slow + tail) * rate), rate);
+  const buf = out.createBuffer(1, samples.length, rate); buf.getChannelData(0).set(samples);
+  const src = out.createBufferSource(); src.buffer = buf; src.playbackRate.value = slow;
+  const cut = [0, 1, 2].map(() => { const b = out.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = 380; b.Q.value = 0.8; return b; });
+  const lfo = out.createOscillator(), sway = out.createGain(); lfo.frequency.value = 0.55; sway.gain.value = 90;
+  lfo.connect(sway); cut.forEach(b => sway.connect(b.frequency)); lfo.start();
+  const wob = out.createDelay(0.05), wl = out.createOscillator(), wg = out.createGain(); wob.delayTime.value = 0.014; wl.frequency.value = 1.7; wg.gain.value = 0.004;
+  wl.connect(wg); wg.connect(wob.delayTime); wl.start();
+  const ir = out.createBuffer(1, Math.floor(rate * tail), rate), d = ir.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2.6);
+  const room = out.createConvolver(); room.buffer = ir;
+  const dry = out.createGain(), wet = out.createGain(); dry.gain.value = 0.75; wet.gain.value = 0.6;
+  src.connect(cut[0]); cut[0].connect(cut[1]); cut[1].connect(cut[2]); cut[2].connect(wob);
+  wob.connect(dry); wob.connect(room); room.connect(wet); dry.connect(out.destination); wet.connect(out.destination);
+  src.start();
+  const res = await new Promise((ok, no) => { out.oncomplete = e => ok(e.renderedBuffer); const p = out.startRendering(); if (p && p.then) p.then(ok, no); });
+  const x = res.getChannelData(0); let top = 1e-4; for (let i = 0; i < x.length; i++) top = Math.max(top, Math.abs(x[i]));
+  for (let i = 0; i < x.length; i++) x[i] *= 0.8 / top;
+  return res;
+}
+// stand-in voices for earlier visitors: the rise and fall of speech, with no words in it
+function murmur(pitch, seconds, seed) {
+  const rate = 22050, n = Math.floor(rate * seconds), x = new Float32Array(n); let ph = 0, rnd = seed;
+  const R = () => (rnd = (rnd * 16807) % 2147483647) / 2147483647, syl = []; let t = 0.05;
+  while (t < seconds - 0.25) { const l = 0.12 + R() * 0.16; syl.push([t, l, 0.5 + R() * 0.5, 0.88 + R() * 0.3, 300 + R() * 350]); t += l + 0.03 + (R() < 0.18 ? 0.3 : 0); }
+  let k = 0, y1 = 0, y2 = 0;
+  for (let i = 0; i < n; i++) {
+    const s = i / rate; while (k < syl.length - 1 && s > syl[k][0] + syl[k][1]) k++;
+    const [a, l, v, p, form] = syl[k], u = (s - a) / l, env = u > 0 && u < 1 ? Math.sin(Math.PI * u) * v : 0;
+    ph += pitch * p * (1.08 - 0.16 * s / seconds) / rate; const saw = 2 * (ph % 1) - 1;
+    const w = 2 * Math.PI * form / rate, q = 0.97; const y = (1 - q) * saw * 3 + 2 * q * Math.cos(w) * y1 - q * q * y2; y2 = y1; y1 = y;
+    x[i] = y * env;
+  }
+  return { x, rate };
+}
+const SAMPLE = [[118, 3.4, 11], [205, 2.9, 29], [262, 2.6, 47], [148, 3.1, 83], [186, 3.6, 131], [98, 2.8, 211]];
+figures.forEach((f, i) => { for (const j of [i, i + 3]) f.voices.push({ by: 0, seconds: SAMPLE[j][1] + 1, make: SAMPLE[j], buffer: null, heard: 0 }); });
+async function ready(v) {
+  if (!v.buffer && v.make) { const m = murmur(...v.make); v.buffer = await blur(m.x, m.rate); v.seconds = v.buffer.duration; }
+  return v.buffer;
+}
+let out = null;
+async function playVoice(f, v) {
+  if (!soundOn || !audio) return;
+  const b = await ready(v); if (!soundOn) return;
+  const src = audio.createBufferSource(); src.buffer = b;
+  if (!out) { out = audio.createGain(); out.connect(audio.destination); }
+  out.gain.value = 0.9;
+  if (audio.createStereoPanner) {
+    proj.copy(f.uniforms.uP2.value).project(camera);
+    const pan = audio.createStereoPanner(); pan.pan.value = Math.max(-0.8, Math.min(0.8, proj.x)); src.connect(pan); pan.connect(out);
+  } else src.connect(out);
+  src.start();
+}
+function stepVoice(f, dt) {
+  if (f.playing > 0) {
+    f.playing -= dt;
+    if (f.playing <= 0) f.wait = 5 + Math.random() * 4;
+  } else if (f.inside.size > 0 && !recording) {
+    f.wait -= dt;
+    if (f.wait <= 0) {
+      // someone else must have said it: a voice is never played to the only person who spoke it
+      const can = f.voices.filter(v => !(f.inside.size === 1 && f.inside.has(v.by)));
+      if (can.length) { can.sort((a, b) => a.heard - b.heard); const v = can[0]; v.heard += 1; f.playing = v.seconds; playVoice(f, v); }
+      else f.wait = 2;
+    }
+  }
+  for (const m of f.wave) {
+    const u = (clock * 0.55 + m.userData.offset) % 1;
+    m.scale.setScalar(0.12 + 0.55 * u);
+    const show = f.playing > 0 ? 0.55 * Math.sin(Math.PI * u) : 0;
+    m.material.opacity += (show - m.material.opacity) * (1 - Math.exp(-dt / 0.25));
+  }
+}
+function setSound(on) {
+  soundOn = on; soundBtn.classList.toggle('on', on); soundBtn.setAttribute('aria-pressed', on); soundBtn.textContent = on ? 'Sound is on' : 'Sound is off';
+  if (!on && out) out.gain.value = 0; 
+}
+soundBtn.addEventListener('click', async () => {
+  if (!AC) { note('This browser cannot play sound.'); return; }
+  await wakeAudio(); setSound(!soundOn);
+  if (soundOn) { note('Bring a visitor close to a figure and wait. It plays back a voice it has heard.'); for (const f of figures) for (const v of f.voices) await ready(v); }
+});
+function earPair() {                                // the visitor who will speak, and the figure who will listen
+  let best = null;
+  for (const v of visitors) for (const f of figures) {
+    const d = Math.hypot(v.g.position.x - f.pos.x, v.g.position.z - f.pos.z) - (v === selected ? 0.5 : 0);
+    if (d < R_EAR && (!best || d < best.d)) best = { v, f, d };
+  }
+  return best;
+}
+async function remember(pair, samples, rate, real) {
+  let top = 0; for (let i = 0; i < samples.length; i += 7) top = Math.max(top, Math.abs(samples[i]));
+  if (real && top < 0.01) { note('Nothing was heard. Try again a little louder.'); return; }
+  const buffer = await blur(samples, rate);         // the clear recording is dropped here
+  pair.f.voices.push({ by: pair.v.id, seconds: buffer.duration, buffer, heard: -1 });
+  if (pair.f.voices.length > 8) pair.f.voices.shift();
+  pair.f.wait = Math.max(pair.f.wait, 3);
+  note(real ? 'The figure will remember that. Bring another visitor to it to hear the voice, blurred.' : 'No microphone here, so a sample voice was used. Bring another visitor to this figure to hear it.', 9000);
+}
+speakBtn.addEventListener('click', async () => {
+  if (recording) { recording.stop(); return; }
+  const pair = earPair();
+  if (!pair) { note('Bring a visitor right beside a figure first, close to its ear.'); return; }
+  if (!AC || !OAC) { note('This browser cannot record sound.'); return; }
+  speakBtn.disabled = true;
+  await wakeAudio(); if (!soundOn) setSound(true);
+  let stream = null;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { stream = null; }
+  speakBtn.disabled = false;
+  if (!stream) { const m = murmur(170, 2.8, 5 + pair.v.id * 37); await remember(pair, m.x, m.rate, false); return; }
+  const src = audio.createMediaStreamSource(stream), tap = audio.createScriptProcessor(4096, 1, 1), parts = [];
+  tap.onaudioprocess = e => parts.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+  src.connect(tap); tap.connect(audio.destination);
+  const timer = setTimeout(() => recording && recording.stop(), 6000);
+  recording = { stop: async () => {
+    clearTimeout(timer); recording = null; tap.onaudioprocess = null; src.disconnect(); tap.disconnect(); stream.getTracks().forEach(t => t.stop());
+    speakBtn.textContent = 'Speak to a figure'; speakBtn.classList.remove('on');
+    const all = new Float32Array(parts.reduce((n, p) => n + p.length, 0)); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
+    await remember(pair, all, audio.sampleRate, true);
+  } };
+  speakBtn.textContent = 'Stop'; speakBtn.classList.add('on');
+  note('Listening, for up to six seconds. Your voice stays in this page and is erased when you close it.', 0);
+});
 
 /* ----------------------------------------------------------------- camera */
 const target = new THREE.Vector3(0.1, 0.9, -0.3);
@@ -391,7 +590,6 @@ function resize() {
 window.addEventListener('resize', resize);
 
 /* ---------------------------------------------------------------- pointers */
-const proj = new THREE.Vector3();
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitPoint = new THREE.Vector3();
 const pointers = new Map();
@@ -477,17 +675,16 @@ function start(saved) {
   resize();
   const vs = saved && Array.isArray(saved.v) ? saved.v : null;
   if (vs) for (const p of vs) addVisitor(p[0], p[1]);
-  else addVisitor(-1.2, -0.8);                     // one visitor already standing close to the first figure
-  if (saved && Array.isArray(saved.c)) saved.c.forEach((n, i) => { if (figures[i]) figures[i].count = Math.max(0, n | 0); });
+  else addVisitor(-0.2, 2.6);                      // one visitor at the edge of the room, so the travelling pulse shows first
   select(null); syncButtons();
   requestAnimationFrame(frame);
 }
 const hot = window.claude && window.claude.hot;
-if (hot && hot.snapshot) hot.snapshot(() => ({ v: visitors.map(v => [v.g.position.x, v.g.position.z]), c: figures.map(f => f.count) }));
+if (hot && hot.snapshot) hot.snapshot(() => ({ v: visitors.map(v => [v.g.position.x, v.g.position.z]) }));
 if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
 
 // for checking the page frame by frame
-window.__sim = { cam: camera, figures, visitors, view, step: stepFigures, draw, addVisitor, pause: p => { paused = p; } };
+window.__sim = { voiceTest: { blur, murmur, ready }, fillRoom, cam: camera, figures, visitors, view, step: stepFigures, draw, addVisitor, pause: p => { paused = p; } };
 </script>
 </body>
 </html>
