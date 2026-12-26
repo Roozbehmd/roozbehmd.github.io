@@ -453,25 +453,9 @@ let noteTimer = 0;
 function note(t, ms = 6000) { noteEl.textContent = t; noteEl.classList.add('show'); clearTimeout(noteTimer); if (ms) noteTimer = setTimeout(() => noteEl.classList.remove('show'), ms); }
 
 function wakeAudio() { if (!audio && AC) audio = new AC(); if (audio && audio.state !== 'running') return audio.resume(); return Promise.resolve(); }
-// The three figures each give a voice their own body: the woman, the man and the child.
-// pitch is where the voice is moved to; cut is how much of its brightness comes through.
-const BODY = [{ pitch: 205, cut: 1050 }, { pitch: 108, cut: 850 }, { pitch: 300, cut: 1350 }];
-function pitchOf(x, rate) {                         // the usual pitch of a voice, from its strongest voiced moments
-  if (rate > 15000) { const h = new Float32Array(x.length >> 1); for (let i = 0; i < h.length; i++) h[i] = (x[2 * i] + x[2 * i + 1]) / 2; x = h; rate /= 2; }
-  const w = Math.floor(rate * 0.04), lo = Math.floor(rate / 400), hi = Math.floor(rate / 70), found = [];
-  let top = 0; for (let a = 0; a + w < x.length; a += w) { let e = 0; for (let i = 0; i < w; i++) e += x[a + i] * x[a + i]; top = Math.max(top, e); }
-  const step = Math.max(w, Math.floor(x.length / 160));
-  for (let a = 0; a + w + hi < x.length; a += step) {
-    let e = 0; for (let i = 0; i < w; i++) e += x[a + i] * x[a + i];
-    if (e < top * 0.12) continue;
-    let best = 0, at = 0; const cs = [];
-    for (let k = lo; k <= hi; k++) { let c = 0, n = 0; for (let i = 0; i < w; i++) { c += x[a + i] * x[a + i + k]; n += x[a + i + k] * x[a + i + k]; } c /= Math.sqrt(e * n) + 1e-9; cs.push(c); if (c > best) best = c; }
-    if (best < 0.6) continue;
-    for (let k = 1; k < cs.length - 1; k++) if (cs[k] > best * 0.9 && cs[k] >= cs[k - 1] && cs[k] >= cs[k + 1]) { at = k + lo; break; }
-    if (at) found.push(rate / at);
-  }
-  found.sort((a, b) => a - b); return found.length ? found[found.length >> 1] : 160;
-}
+// The three figures colour a voice lightly: the woman, the man and the child.
+// tune is a small steady shift in pitch, so a voice is still recognizably its own; cut is how muffled it is.
+const BODY = [{ tune: 1, cut: 385 }, { tune: 0.9, cut: 350 }, { tune: 1.2, cut: 440 }];
 function repitch(x, rate, ratio) {                  // higher or lower, at the same speed of talking
   if (Math.abs(ratio - 1) < 0.03) return x;
   const n = Math.floor(rate * 0.045), hop = n >> 1, seek = Math.floor(rate * 0.012), len = Math.floor(x.length * ratio), y = new Float32Array(len + n);
@@ -490,49 +474,25 @@ function repitch(x, rate, ratio) {                  // higher or lower, at the s
   for (let i = 0; i < z.length; i++) { const p = i * ratio, k = Math.floor(p); z[i] = k + 1 < y.length ? y[k] + (y[k + 1] - y[k]) * (p - k) : 0; }
   return z;
 }
-function unword(x, rate) {                          // cut in the middle of each vowel and trade neighbouring pieces: still talking, no longer words
-  const h = Math.floor(rate * 0.01), env = [];
-  for (let a = 0; a + h <= x.length; a += h) { let e = 0; for (let i = 0; i < h; i++) e += x[a + i] * x[a + i]; env.push(Math.sqrt(e / h)); }
-  const soft = env.map((_, i) => { let t = 0, c = 0; for (let k = -3; k <= 3; k++) if (env[i + k] !== undefined) { t += env[i + k]; c++; } return t / c; });
-  const top = Math.max(...soft), cuts = [0];
-  for (let i = 1; i < soft.length - 1; i++) if (soft[i] >= soft[i - 1] && soft[i] > soft[i + 1] && soft[i] > top * 0.14 && i - cuts[cuts.length - 1] >= 11) cuts.push(i);
-  cuts.push(soft.length);
-  for (let i = cuts.length - 1; i > 0; i--) {       // and no piece long enough to hold a whole word
-    const l = cuts[i] - cuts[i - 1], n = Math.ceil(l / 21);
-    for (let k = n - 1; k > 0; k--) cuts.splice(i, 0, cuts[i - 1] + Math.round(l * k / n));
-  }
-  const parts = []; for (let i = 0; i < cuts.length - 1; i++) parts.push([cuts[i] * h, cuts[i + 1] * h]);
-  const order = [0], inner = parts.length - 2;
-  for (let a = 1; a <= inner; a += 4) { const g = [0, 1, 2, 3].map(k => a + k).filter(k => k <= inner); order.push(...(g.length === 4 ? [g[2], g[0], g[3], g[1]] : g.reverse())); }
-  if (parts.length > 1) order.push(parts.length - 1);
-  const f = Math.floor(rate * 0.018), y = new Float32Array(x.length + f * 2); let o = 0;
-  for (const k of order) {
-    const [a, b] = parts[k], l = b - a + f;
-    for (let i = 0; i < l && a + i < x.length; i++) { const w = Math.min(1, i / f, (l - i) / f); y[o + i] += x[a + i] * Math.sin(w * Math.PI / 2); }
-    o += b - a;
-  }
-  return y;
-}
+// Nothing is cut, slowed or bent: the speech keeps its own rhythm and melody, and the same person can be heard in it.
+// It is only sunk below its consonants, as if heard from under water, which is enough to hide the words.
 async function blur(clear, rate, body = BODY[0]) {
-  const ratio = Math.min(2.8, Math.max(0.5, body.pitch / pitchOf(clear, rate)));
-  const samples = repitch(unword(clear, rate), rate, ratio);
-  const tail = 0.7, out = new OAC(1, Math.ceil((samples.length / rate + tail) * rate), rate);
+  const samples = repitch(clear, rate, body.tune), tail = 0.9;
+  const out = new OAC(1, Math.ceil((samples.length / rate + tail) * rate), rate);
   const buf = out.createBuffer(1, samples.length, rate); buf.getChannelData(0).set(samples);
   const src = out.createBufferSource(); src.buffer = buf;
-  const low = out.createBiquadFilter(); low.type = 'highpass'; low.frequency.value = body.pitch * 0.6;
-  const cut = [0, 1].map(() => { const b = out.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = body.cut; b.Q.value = 0.6; return b; });
-  const lfo = out.createOscillator(), sway = out.createGain(); lfo.frequency.value = 0.4; sway.gain.value = body.cut * 0.22;   // the water moving
-  lfo.connect(sway); cut.forEach(b => sway.connect(b.frequency)); lfo.start();
+  const cut = [0.54, 0.71, 1.31].map(q => { const b = out.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = body.cut; b.Q.value = 20 * Math.log10(q); return b; });
   const ir = out.createBuffer(1, Math.floor(rate * tail), rate), d = ir.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 4);
-  const room = out.createConvolver(); room.buffer = ir;
-  const dry = out.createGain(), wet = out.createGain(); dry.gain.value = 0.9; wet.gain.value = 0.22;
-  src.connect(low); low.connect(cut[0]); cut[0].connect(cut[1]);
-  cut[1].connect(dry); cut[1].connect(room); room.connect(wet); dry.connect(out.destination); wet.connect(out.destination);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3.5);
+  let en = 0; for (let i = 0; i < d.length; i++) en += d[i] * d[i]; for (let i = 0; i < d.length; i++) d[i] /= Math.sqrt(en);
+  const room = out.createConvolver(); room.normalize = false; room.buffer = ir;
+  const dry = out.createGain(), wet = out.createGain(); dry.gain.value = 0.9; wet.gain.value = 0.5;
+  src.connect(cut[0]); cut[0].connect(cut[1]); cut[1].connect(cut[2]);
+  cut[2].connect(dry); cut[2].connect(room); room.connect(wet); dry.connect(out.destination); wet.connect(out.destination);
   src.start();
   const res = await new Promise((ok, no) => { out.oncomplete = e => ok(e.renderedBuffer); const p = out.startRendering(); if (p && p.then) p.then(ok, no); });
   const x = res.getChannelData(0); let top = 1e-4; for (let i = 0; i < x.length; i++) top = Math.max(top, Math.abs(x[i]));
-  for (let i = 0; i < x.length; i++) x[i] *= 0.8 / top;
+  for (let i = 0; i < x.length; i++) x[i] *= 0.85 / top;
   return res;
 }
 // stand-in voices for earlier visitors: the rise and fall of speech, with no words in it
@@ -566,7 +526,7 @@ function ready(v) {
   })();
   return v.wait;
 }
-const VOICE = 0.5;                                  // faint: you notice someone speaking, you cannot follow it
+const VOICE = 0.8;                                  // faint: you notice someone speaking, you cannot follow it
 async function playVoice(f, v, level = VOICE) {
   if (!soundOn || !audio) return;
   const b = await ready(v); if (recording) return;
@@ -646,7 +606,7 @@ speakBtn.addEventListener('click', async () => {
     const buffer = await blur(...halve(all, audio.sampleRate), BODY[f.index]);    // only the blurred voice is kept
     const v = { by: pair.v.id, seconds: buffer.duration, buffer, heard: -1 };
     f.voices.push(v); if (f.voices.length > 8) f.voices.shift();
-    f.playing = v.seconds; playVoice(f, v, 0.85);                                  // the figure answers at once, in its own voice
+    f.playing = v.seconds; playVoice(f, v, 1);                                   // the figure answers at once, in its own voice
     note('The figure remembers it for the next visitor. Your voice never leaves this page, and closing it erases everything.', 9000);
   } };
   noteEl.classList.remove('show'); recEl.hidden = false; speakBtn.textContent = 'Done'; speakBtn.classList.add('on');
@@ -771,7 +731,7 @@ if (hot && hot.snapshot) hot.snapshot(() => ({ v: visitors.map(v => [v.g.positio
 if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
 
 // for checking the page frame by frame
-window.__sim = { voiceTest: { blur, murmur, ready, BODY, pitchOf, repitch, unword }, fillRoom, cam: camera, figures, visitors, view, step: stepFigures, draw, addVisitor, pause: p => { paused = p; } };
+window.__sim = { voiceTest: { blur, murmur, ready, BODY, repitch }, fillRoom, cam: camera, figures, visitors, view, step: stepFigures, draw, addVisitor, pause: p => { paused = p; } };
 </script>
 </body>
 </html>

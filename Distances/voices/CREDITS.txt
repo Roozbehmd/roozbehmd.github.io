@@ -3,4 +3,4 @@ The voices in this folder are short clips of people reading aloud, blurred so th
 Source: LibriSpeech ASR corpus, by Vassil Panayotov and others, made from LibriVox audiobook recordings.
 https://www.openslr.org/12/
 Licence: Creative Commons Attribution 4.0 (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
-Changes: cut to a few seconds, reversed in short pieces, slowed, low-pass filtered, with reverberation added.
+Changes: cut to a few seconds, shifted slightly in pitch, low-pass filtered, with a little reverberation added.
