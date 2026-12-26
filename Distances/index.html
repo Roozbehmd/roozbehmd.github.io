@@ -379,7 +379,7 @@ const ACTIVE_MAX = 1.3;                             // light level at full brigh
 const IDLE_BASE = 0.03, IDLE_PEAK = 0.46;           // empty room: a pulse travels from figure to figure
 const IDLE_STEP = 2.4;                              // seconds for the pulse to pass from one figure to the next
 const EDGE = 0.42, FASTEST = 1.75;                  // heartbeats per second at the edge of a circle, and right beside the figure
-const HOLD = 0.8;                                   // inside a circle the light stays on and each beat moves it by only a fifth
+const HOLD = 0.92;                                  // inside a circle the light stays on, and each beat is only a faint throb (8%)
 let activeMix = 0, clock = 0;
 // one heartbeat, u from 0 to 1: two soft beats when slow, closing into a single beat when fast (so it never flickers)
 function beat(u, rate) {
