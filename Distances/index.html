@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Distances</title>
+<meta name="claude:search" content="A 3D simulation of a light installation: three life-size frosted, translucent human figures of different ages standing apart in a dark room at night. Add, remove and drag visitors around the floor; each figure shines in four steps by how many visitors stand around it, with four or more at full brightness. When nobody is near, the three breathe softly, each in its own soft colour (red, blue, green), and share a fixed amount of light by how many visits each has had. Built with three.js; an interactive art installation mockup.">
+<style>
+  html, body { margin: 0; height: 100%; background: #050609; overflow: hidden; }
+  body { font: 13px/1.4 -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: #c9c6bf;
+         -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  #c.drag { cursor: grabbing; }
+  #head { position: fixed; left: 16px; top: 14px; right: 16px; pointer-events: none; }
+  #head b { font-weight: 500; letter-spacing: .02em; color: #dedad2; }
+  #head span { display: block; margin-top: 2px; color: #7d7b76; font-size: 12px; }
+  #bar { position: fixed; left: 0; right: 0; bottom: 18px; display: flex; justify-content: center; gap: 10px; pointer-events: none; }
+  #bar button { pointer-events: auto; font: inherit; color: #dedad2; background: rgba(10,11,15,.72);
+                border: 1px solid #4a4944; padding: 10px 16px; min-width: 132px; cursor: pointer; border-radius: 0; }
+  #bar button:active { background: #1d1e23; }
+  #bar button:disabled { color: #55544f; border-color: #2b2b29; cursor: default; }
+  .tag { position: fixed; left: 0; top: 0; font-size: 11px; color: #8a8780; white-space: nowrap; pointer-events: none;
+         transform: translate(-50%, 0); will-change: transform; }
+  #err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; padding: 24px; text-align: center; }
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="head"><b>Distances</b><span>Drag a visitor to move it. Drag the floor to look around.</span></div>
+<div id="tags"></div>
+<div id="bar">
+  <button id="add" type="button">Add a visitor</button>
+  <button id="rem" type="button">Remove a visitor</button>
+</div>
+<div id="err">This simulation needs WebGL, which is not available in this browser.</div>
+
+<script type="module">
+import * as THREE from 'three';
+
+/* ------------------------------------------------------------------ setup */
+const ROOM = { w: 8.4, d: 6.6, h: 3.3 };          // metres
+const R_IN = 1.5, R_OUT = 1.75;                // sensing distance (enter / leave), metres
+const MAX_VISITORS = 12;
+
+const canvas = document.getElementById('c');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+} catch (e) {
+  document.getElementById('err').style.display = 'flex';
+  throw e;
+}
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.setClearColor(0x030407);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x030407, 0.028);
+const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 80);
+
+/* ------------------------------------------------------------------- room */
+scene.add(new THREE.HemisphereLight(0x33415f, 0x0b0b0e, 1.5));
+
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(ROOM.w, ROOM.d),
+  new THREE.MeshStandardMaterial({ color: 0x6a6b70, roughness: 0.58, metalness: 0.0 }));
+floor.rotation.x = -Math.PI / 2;
+scene.add(floor);
+
+// walls and ceiling: seen only from inside, so the near walls never block the view
+const shellBox = new THREE.Mesh(
+  new THREE.BoxGeometry(ROOM.w, ROOM.h, ROOM.d),
+  new THREE.MeshStandardMaterial({ color: 0x4a4d57, roughness: 0.95, side: THREE.BackSide }));
+shellBox.position.y = ROOM.h / 2 + 0.002;
+scene.add(shellBox);
+
+// a tall window on the back wall with night behind it, and the pale patch it throws on the floor
+(function nightWindow() {
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 256;
+  const g = cv.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0, '#22324f'); gr.addColorStop(1, '#0d1524');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 256);
+  g.fillStyle = '#05070b';
+  g.fillRect(60, 0, 8, 256); g.fillRect(0, 82, 128, 7); g.fillRect(0, 168, 128, 7);
+  g.fillRect(0, 0, 128, 5); g.fillRect(0, 251, 128, 5); g.fillRect(0, 0, 5, 256); g.fillRect(123, 0, 5, 256);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const win = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 2.3), new THREE.MeshBasicMaterial({ map: tex, fog: false }));
+  win.position.set(-2.6, 1.75, -ROOM.d / 2 + 0.012);
+  scene.add(win);
+
+  const pc = document.createElement('canvas'); pc.width = 128; pc.height = 256;
+  const p = pc.getContext('2d');
+  const pg = p.createLinearGradient(0, 0, 0, 256);
+  pg.addColorStop(0, 'rgba(120,150,210,0.0)'); pg.addColorStop(0.15, 'rgba(120,150,210,0.55)'); pg.addColorStop(1, 'rgba(120,150,210,0.0)');
+  p.fillStyle = pg; p.fillRect(8, 0, 50, 256); p.fillRect(70, 0, 50, 256);
+  const patch = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 3.4),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(pc), transparent: true, opacity: 0.11,
+      blending: THREE.AdditiveBlending, depthWrite: false }));
+  patch.rotation.x = -Math.PI / 2; patch.rotation.z = -0.22;
+  patch.position.set(-2.15, 0.006, -1.25);
+  patch.renderOrder = 1;
+  scene.add(patch);
+})();
+
+/* ---------------------------------------------------------------- figures */
+const VERT = /* glsl */`
+  varying vec3 vW; varying vec3 vN; varying vec3 vV;
+  void main() {
+    vec4 w = modelMatrix * vec4(position, 1.0);
+    vW = w.xyz;
+    vec4 mv = viewMatrix * w;
+    vN = normalMatrix * normal;
+    vV = -mv.xyz;
+    gl_Position = projectionMatrix * mv;
+  }`;
+// Frosted body: a milky shell that catches a little room light on its edges,
+// with the light source seen blurred through it (brightest where the line of sight passes the core).
+const FRAG = /* glsl */`
+  precision highp float;
+  uniform float uI; uniform vec3 uLight; uniform vec3 uFrost;
+  uniform vec3 uP0; uniform vec3 uP1; uniform vec3 uP2;
+  varying vec3 vW; varying vec3 vN; varying vec3 vV;
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+  float blob(vec3 ro, vec3 rd, vec3 p, float r) { float d = length(cross(rd, p - ro)); return exp(-d * d / (r * r)); }
+  void main() {
+    vec3 N = normalize(vN); vec3 V = normalize(vV);
+    float fres = pow(1.0 - abs(dot(N, V)), 2.2);
+    vec3 ro = cameraPosition; vec3 rd = normalize(vW - ro);
+    float lvl = clamp(uI, 0.0, 1.5);
+    float spread = 0.8 + 0.38 * lvl;
+    float e = uI * 1.2 / (1.0 + 0.62 * uI);                          // the frosted skin saturates gently instead of burning out
+    float core = blob(ro, rd, uP0, 0.075 * spread);
+    float g = 1.1 * core + 0.36 * blob(ro, rd, uP0, 0.21 * spread)
+            + 0.32 * blob(ro, rd, uP1, 0.17 * spread) + 0.22 * blob(ro, rd, uP2, 0.11 * spread);
+    float sc = exp(-length(vW - uP0) * (2.5 - 0.9 * min(lvl, 1.0)));   // light carried through the body
+    vec3 col = uFrost * (0.035 + 0.10 * fres)
+             + uLight * e * (0.62 * g + 0.20 * sc + 0.03 + 0.09 * fres)
+             + mix(vec3(1.0, 0.95, 0.9), uLight, 0.55) * e * core * 0.30;
+    col *= 1.0 + (hash(gl_FragCoord.xy) - 0.5) * 0.10;                  // frost grain
+    float a = clamp(0.40 + 0.32 * fres + uI * (0.8 * g + 0.4 * sc), 0.0, 0.95);
+    gl_FragColor = vec4(col, a);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }`;
+
+const unitSphere = new THREE.SphereGeometry(1, 28, 18);
+const Y = new THREE.Vector3(0, 1, 0);
+const glowTex = (() => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const g = cv.getContext('2d');
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.45)');
+  gr.addColorStop(0.6, 'rgba(255,255,255,0.10)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(cv);
+})();
+const shadowTex = (() => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+  const g = cv.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(0,0,0,0.75)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(cv);
+})();
+
+const LIGHT = new THREE.Color(1.0, 0.68, 0.38);
+
+function buildFigure(def, index) {
+  const root = new THREE.Group();
+  root.position.set(def.x, 0, def.z);
+  root.rotation.y = def.rot;
+  const body = new THREE.Group();
+  const k = def.h / 1.75;
+  body.scale.set(k * def.wide, k, k * def.wide);
+  body.rotation.x = def.lean;
+  root.add(body);
+  scene.add(root);
+
+  const tint = new THREE.Color(...def.tint);
+  const uniforms = {
+    uI: { value: 0.08 }, uLight: { value: tint.clone() }, uFrost: { value: new THREE.Color(0.60, 0.69, 0.82) },
+    uP0: { value: new THREE.Vector3() }, uP1: { value: new THREE.Vector3() }, uP2: { value: new THREE.Vector3() },
+  };
+  const shellMat = new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false });
+  // depth-only pass with the same program, so only the nearest surface of the body is drawn (one clean skin)
+  const preMat = new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: true, colorWrite: false });
+  const pre = [], shell = [];
+  const put = (geo, place) => {
+    for (const [mat, list] of [[preMat, pre], [shellMat, shell]]) {
+      const m = new THREE.Mesh(geo, mat); place(m); body.add(m); list.push(m);
+    }
+  };
+  const ell = (c, rx, ry, rz, tilt) => put(unitSphere, m => { m.position.set(...c); m.scale.set(rx, ry, rz); if (tilt) m.rotation.x = tilt; });
+  const cap = (a, b, r) => {
+    const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = B.clone().sub(A), len = d.length();
+    const geo = new THREE.CapsuleGeometry(r, len, 8, 18);
+    const mid = A.clone().addScaledVector(d, 0.5), q = new THREE.Quaternion().setFromUnitVectors(Y, d.clone().normalize());
+    put(geo, m => { m.position.copy(mid); m.quaternion.copy(q); });
+  };
+  const hx = def.head[0], hz = def.head[1], hy = -Math.abs(hz) * 0.25;
+  const hs = def.headScale;
+  ell([hx, 1.635 + hy + 0.118 * (hs - 1), 0.012 + hz], 0.092 * hs, 0.118 * hs, 0.104 * hs, hz * 2.2);      // head
+  cap([0, 1.45, 0], [hx * 0.6, 1.55 + hy, hz * 0.6], 0.05);             // neck
+  ell([0, 1.29, 0], 0.172, 0.20, 0.118);                                // chest
+  cap([-0.165, 1.415, 0], [0.165, 1.415, 0], 0.066);                    // shoulders
+  ell([0, 1.09, 0.005], 0.142, 0.17, 0.104);                            // abdomen
+  ell([0, 0.955, 0], 0.168, 0.13, 0.118);                               // pelvis
+  for (const s of [-1, 1]) {
+    const sw = def.arms * s;
+    cap([s * 0.205, 1.405, 0], [s * 0.238, 1.125, -0.01 + sw * 0.02], 0.046);      // upper arm
+    cap([s * 0.238, 1.125, -0.01 + sw * 0.02], [s * 0.228, 0.875, 0.035 + sw * 0.03], 0.037); // forearm
+    ell([s * 0.224, 0.795, 0.05 + sw * 0.035], 0.028, 0.068, 0.04);               // hand
+    cap([s * 0.092, 0.93, 0], [s * 0.098, 0.525, 0.012], 0.076);                  // thigh
+    cap([s * 0.098, 0.525, 0.012], [s * 0.104, 0.095, -0.012], 0.05);             // shin
+    ell([s * 0.106, 0.042, 0.058], 0.05, 0.042, 0.125);                           // foot
+  }
+  if (def.coat) {                                                        // a plain garment shape: coat, dress or jacket hem
+    const [top, bottom, rTop, rBottom] = def.coat;
+    const geo = new THREE.CylinderGeometry(rTop, rBottom, top - bottom, 28, 1, false);
+    put(geo, m => { m.position.set(0, (top + bottom) / 2, 0.005); m.scale.set(1, 1, 0.72); });
+  }
+  root.updateMatrixWorld(true);
+  uniforms.uP0.value.copy(body.localToWorld(new THREE.Vector3(0, 1.30, 0.01)));   // heart
+  uniforms.uP1.value.copy(body.localToWorld(new THREE.Vector3(0, 1.06, 0.0)));    // belly
+  uniforms.uP2.value.copy(body.localToWorld(new THREE.Vector3(hx, 1.63 + hy, hz))); // head
+
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: tint, transparent: true,
+    blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, fog: false }));
+  halo.position.copy(uniforms.uP0.value);
+  scene.add(halo);
+
+  const lamp = new THREE.PointLight(tint, 0, 9, 2);
+  lamp.position.copy(uniforms.uP0.value);
+  scene.add(lamp);
+
+  const blob = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9),
+    new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.5 }));
+  blob.rotation.x = -Math.PI / 2; blob.position.set(def.x, 0.008, def.z); blob.renderOrder = 2;
+  scene.add(blob);
+
+  const zone = new THREE.Mesh(new THREE.RingGeometry(R_IN - 0.012, R_IN, 96),
+    new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: 0.05, depthWrite: false }));
+  zone.rotation.x = -Math.PI / 2; zone.position.set(def.x, 0.01, def.z); zone.renderOrder = 2;
+  scene.add(zone);
+
+  const tag = document.createElement('div'); tag.className = 'tag';
+  document.getElementById('tags').appendChild(tag);
+
+  return { def, index, uniforms, pre, shell, halo, lamp, zone, tag,
+    pos: new THREE.Vector3(def.x, 0, def.z),
+    inside: new Set(), count: 0, shown: -1,
+    level: 0, share: 1 / 3, I: 0.1 };
+}
+
+// three different people standing apart, none of them facing another:
+// an older person in a long coat (soft red), a tall adult (soft blue), and a child (soft green)
+const figures = [
+  { x: -2.3, z: -0.5, rot: 0.55, h: 1.63, wide: 1.08, lean: 0.07, headScale: 1.0, head: [0, 0.05], arms: 0.4, coat: [1.02, 0.50, 0.175, 0.215], tint: [1.0, 0.40, 0.34] },
+  { x: 0.5, z: -1.7, rot: -0.35, h: 1.82, wide: 0.97, lean: 0, headScale: 1.0, head: [0.012, 0.0], arms: -0.3, coat: [1.0, 0.86, 0.172, 0.19], tint: [0.40, 0.58, 1.0] },
+  { x: 2.35, z: 0.9, rot: 2.6, h: 1.27, wide: 1.0, lean: 0, headScale: 1.2, head: [-0.01, 0.03], arms: 0.9, coat: [1.0, 0.66, 0.165, 0.25], tint: [0.42, 1.0, 0.52] },
+].map(buildFigure);
+
+/* --------------------------------------------------------------- visitors */
+const visitorMat = new THREE.MeshStandardMaterial({ color: 0x5b5e66, roughness: 0.85, emissive: 0x111318 });
+const visitorBody = new THREE.CapsuleGeometry(0.165, 1.0, 6, 16);
+const visitorHead = new THREE.SphereGeometry(0.108, 20, 14);
+const hitGeo = new THREE.CylinderGeometry(0.42, 0.42, 1.9, 10);
+const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+const ringGeo = new THREE.RingGeometry(0.3, 0.325, 48);
+const visitors = [];
+let selected = null, nextId = 1;
+
+function clampToRoom(p) {
+  p.x = Math.max(-ROOM.w / 2 + 0.3, Math.min(ROOM.w / 2 - 0.3, p.x));
+  p.z = Math.max(-ROOM.d / 2 + 0.3, Math.min(ROOM.d / 2 - 0.3, p.z));
+  for (const f of figures) {                       // a visitor cannot stand inside a figure
+    const dx = p.x - f.pos.x, dz = p.z - f.pos.z, d = Math.hypot(dx, dz);
+    if (d < 0.5) { const k = 0.5 / (d || 1e-3); p.x = f.pos.x + (dx || 0.5) * k; p.z = f.pos.z + dz * k; }
+  }
+}
+function addVisitor(x, z) {
+  if (visitors.length >= MAX_VISITORS) return null;
+  const g = new THREE.Group();
+  const b = new THREE.Mesh(visitorBody, visitorMat); b.position.y = 0.665; g.add(b);
+  const h = new THREE.Mesh(visitorHead, visitorMat); h.position.y = 1.56; g.add(h);
+  const hit = new THREE.Mesh(hitGeo, hitMat); hit.position.y = 0.95; g.add(hit);
+  const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xd8d4cb, transparent: true, opacity: 0.22, depthWrite: false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.012; ring.renderOrder = 3; g.add(ring);
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 0.85),
+    new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.6 }));
+  sh.rotation.x = -Math.PI / 2; sh.position.y = 0.009; sh.renderOrder = 2; g.add(sh);
+  g.position.set(x, 0, z); clampToRoom(g.position);
+  scene.add(g);
+  const v = { id: nextId++, g, hit, ring };
+  hit.userData.v = v;
+  visitors.push(v);
+  return v;
+}
+function removeVisitor(v) {
+  const i = visitors.indexOf(v); if (i < 0) return;
+  visitors.splice(i, 1); scene.remove(v.g); v.ring.material.dispose();
+  for (const f of figures) f.inside.delete(v.id);
+  if (selected === v) selected = null;
+}
+function select(v) { selected = v; for (const o of visitors) o.ring.material.opacity = o === v ? 0.8 : 0.22; }
+function freeSpot() {                              // a place to appear, away from the figures and from other visitors
+  const spots = [[0, 2.5], [-1.7, 2.3], [1.0, 2.7], [-3.4, 1.9], [-0.8, 0.9], [0.6, 0.4], [3.5, -1.6], [-3.6, -2.4], [3.4, 2.7], [-1.1, -2.7], [-2.6, 2.6], [2.2, 2.9], [-3.7, 0.9], [3.7, -0.4], [-0.3, 1.7], [0.9, 1.4]];
+  let best = spots[0], bestD = -1;
+  for (const s of spots) {
+    if (figures.some(f => Math.hypot(s[0] - f.pos.x, s[1] - f.pos.z) < R_OUT + 0.25)) continue;
+    let d = 99; for (const v of visitors) d = Math.min(d, Math.hypot(s[0] - v.g.position.x, s[1] - v.g.position.z));
+    if (d > bestD) { bestD = d; best = s; }
+  }
+  return best;
+}
+const addBtn = document.getElementById('add'), remBtn = document.getElementById('rem');
+function syncButtons() { addBtn.disabled = visitors.length >= MAX_VISITORS; remBtn.disabled = visitors.length === 0; }
+addBtn.addEventListener('click', () => { const s = freeSpot(); const v = addVisitor(s[0], s[1]); if (v) select(v); syncButtons(); });
+remBtn.addEventListener('click', () => { const v = selected || visitors[visitors.length - 1]; if (v) removeVisitor(v); select(null); syncButtons(); });
+
+/* ------------------------------------------------------ the light behaviour */
+const FULL = 4;                                     // visitors around one figure for full brightness
+const ACTIVE_MAX = 1.25;                            // light level at full brightness
+const IDLE_TOTAL = 0.30;                            // the light the three share when the room is empty
+const IDLE_BREATH = 6.5, IDLE_DEPTH = 0.55;         // idle breathing: seconds per breath, and how deep
+const ACTIVE_BREATH = 4.2, ACTIVE_DEPTH = 0.5;     // active breathing: a little quicker, around the level set by the head count
+let activeMix = 0, clock = 0;
+function stepFigures(dt) {
+  clock += dt;
+  let anyone = false, total = 0;
+  for (const f of figures) {
+    for (const v of visitors) {                     // a little hysteresis so the edge of the zone does not flicker
+      const d = Math.hypot(v.g.position.x - f.pos.x, v.g.position.z - f.pos.z);
+      const was = f.inside.has(v.id);
+      if (!was && d < R_IN) { f.inside.add(v.id); f.count++; }   // each new visitor adds one visit to this figure's memory
+      else if (was && d > R_OUT) f.inside.delete(v.id);
+    }
+    if (f.inside.size > 0) anyone = true;
+    total += f.count;
+  }
+  // as soon as one visitor stands by any figure, the idle breathing gives way to the active light
+  activeMix += ((anyone ? 1 : 0) - activeMix) * (1 - Math.exp(-dt / (anyone ? 0.7 : 2.5)));
+  for (const f of figures) {
+    // active: 0 to 4, one step per visitor around this figure, the same scale for all three
+    const target = Math.min(f.inside.size, FULL);
+    f.level += (target - f.level) * (1 - Math.exp(-dt / (target > f.level ? 0.6 : 1.6)));
+    const abreath = 0.5 - 0.5 * Math.cos(clock * Math.PI * 2 / ACTIVE_BREATH + f.index * 1.7);
+    const active = ACTIVE_MAX * f.level / FULL * (1 - ACTIVE_DEPTH + ACTIVE_DEPTH * abreath);
+
+    // idle: a fixed amount of light, shared by each figure's part of the remembered visits (equal thirds when there are none)
+    const share = total > 0 ? f.count / total : 1 / 3;
+    f.share += (share - f.share) * (1 - Math.exp(-dt / 2.0));
+    const breath = 0.5 - 0.5 * Math.cos(clock * Math.PI * 2 / IDLE_BREATH + f.index * 0.9);
+    const idle = IDLE_TOTAL * f.share * (1 - IDLE_DEPTH + 2 * IDLE_DEPTH * breath);
+
+    f.I = (1 - activeMix) * idle + activeMix * active;
+    f.uniforms.uI.value = f.I;
+    f.lamp.intensity = f.I * 11.0;
+    f.halo.material.opacity = Math.min(0.34, f.I * 0.24);
+    f.halo.scale.setScalar(1.2 + 1.3 * Math.min(f.I, 1.5));
+    f.zone.material.opacity = 0.05 + 0.025 * Math.min(f.inside.size, FULL);
+    if (f.shown !== f.count) { f.shown = f.count; f.tag.textContent = f.count === 1 ? '1 visit' : f.count + ' visits'; }
+  }
+}
+
+/* ----------------------------------------------------------------- camera */
+const target = new THREE.Vector3(0.1, 0.9, -0.3);
+const view = { az: 0.42, pol: 1.22, dist: 9, min: 3, max: 18 };
+function placeCamera() {
+  const s = Math.sin(view.pol);
+  camera.position.set(target.x + view.dist * s * Math.sin(view.az), target.y + view.dist * Math.cos(view.pol), target.z + view.dist * s * Math.cos(view.az));
+  camera.lookAt(target);
+}
+let userZoomed = false, userTurned = false;
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  const tall = camera.aspect < 1;
+  camera.fov = tall ? 54 : 42;
+  if (!userTurned) view.pol = tall ? 1.0 : 1.22;
+  camera.updateProjectionMatrix();
+  if (!userZoomed) {                               // frame the three figures on any screen shape
+    const half = Math.tan(camera.fov * Math.PI / 360);
+    view.dist = Math.min(13.5, Math.max(8.2, (tall ? 2.85 : 3.3) / (half * camera.aspect)));
+  }
+}
+window.addEventListener('resize', resize);
+
+/* ---------------------------------------------------------------- pointers */
+const proj = new THREE.Vector3();
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitPoint = new THREE.Vector3();
+const pointers = new Map();
+let dragging = null, dragOff = new THREE.Vector3(), pinch = 0;
+function setRay(e) {
+  const r = canvas.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+}
+canvas.addEventListener('pointerdown', e => {
+  canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 1) {
+    setRay(e);
+    const hit = ray.intersectObjects(visitors.map(v => v.hit), false)[0];
+    if (hit) {
+      dragging = hit.object.userData.v; select(dragging);
+      if (ray.ray.intersectPlane(floorPlane, hitPoint)) dragOff.copy(dragging.g.position).sub(hitPoint); else dragOff.set(0, 0, 0);
+    } else select(null);
+    canvas.classList.add('drag');
+  } else if (pointers.size === 2) {
+    dragging = null;
+    const [a, b] = [...pointers.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y);
+  }
+});
+canvas.addEventListener('pointermove', e => {
+  const p = pointers.get(e.pointerId); if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pinch > 0 && d > 0) { view.dist = Math.min(view.max, Math.max(view.min, view.dist * pinch / d)); userZoomed = true; }
+    pinch = d;
+  } else if (dragging) {
+    setRay(e);
+    if (ray.ray.intersectPlane(floorPlane, hitPoint)) {
+      dragging.g.position.set(hitPoint.x + dragOff.x, 0, hitPoint.z + dragOff.z);
+      clampToRoom(dragging.g.position);
+    }
+  } else {
+    userTurned = true;
+    view.az -= dx * 0.006;
+    view.pol = Math.min(1.5, Math.max(0.35, view.pol - dy * 0.005));
+  }
+});
+function release(e) { pointers.delete(e.pointerId); if (pointers.size === 0) { dragging = null; canvas.classList.remove('drag'); } pinch = 0; }
+canvas.addEventListener('pointerup', release);
+canvas.addEventListener('pointercancel', release);
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  view.dist = Math.min(view.max, Math.max(view.min, view.dist * Math.exp(e.deltaY * 0.001))); userZoomed = true;
+}, { passive: false });
+
+/* ------------------------------------------------------------------ frames */
+function draw() {
+  placeCamera();
+  // draw the far figures first so one translucent body shows through another
+  const order = figures.slice().sort((a, b) => camera.position.distanceToSquared(b.pos) - camera.position.distanceToSquared(a.pos));
+  order.forEach((f, k) => {
+    const base = 10 + k * 3;
+    for (const m of f.pre) m.renderOrder = base;
+    for (const m of f.shell) m.renderOrder = base + 1;
+    f.halo.renderOrder = base + 2;
+  });
+  renderer.render(scene, camera);
+  const w = window.innerWidth, h = window.innerHeight;
+  for (const f of figures) {
+    proj.set(f.pos.x, -0.06, f.pos.z).project(camera);
+    f.tag.style.opacity = proj.z < 1 ? 0.8 : 0;
+    f.tag.style.transform = `translate(-50%, 0) translate(${((proj.x + 1) / 2 * w).toFixed(1)}px, ${((1 - proj.y) / 2 * h + 6).toFixed(1)}px)`;
+  }
+}
+let last = performance.now(), paused = false;
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (paused) return;
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  stepFigures(dt);
+  draw();
+}
+
+/* ------------------------------------------------------------------- start */
+function start(saved) {
+  resize();
+  const vs = saved && Array.isArray(saved.v) ? saved.v : null;
+  if (vs) for (const p of vs) addVisitor(p[0], p[1]);
+  else addVisitor(-1.2, -0.8);                     // one visitor already standing close to the first figure
+  if (saved && Array.isArray(saved.c)) saved.c.forEach((n, i) => { if (figures[i]) figures[i].count = Math.max(0, n | 0); });
+  select(null); syncButtons();
+  requestAnimationFrame(frame);
+}
+const hot = window.claude && window.claude.hot;
+if (hot && hot.snapshot) hot.snapshot(() => ({ v: visitors.map(v => [v.g.position.x, v.g.position.z]), c: figures.map(f => f.count) }));
+if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
+
+// for checking the page frame by frame
+window.__sim = { cam: camera, figures, visitors, view, step: stepFigures, draw, addVisitor, pause: p => { paused = p; } };
+</script>
+</body>
+</html>
