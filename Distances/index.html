@@ -254,23 +254,17 @@ function buildFigure(def, index) {
   const hs = def.headScale;
   ell([hx, 1.635 + hy + 0.118 * (hs - 1), 0.012 + hz], 0.092 * hs, 0.118 * hs, 0.104 * hs, hz * 2.2);      // head
   cap([0, 1.45, 0], [hx * 0.6, 1.55 + hy, hz * 0.6], 0.05);             // neck
-  ell([0, 1.29, 0], 0.172, 0.20, 0.118);                                // chest
-  cap([-0.165, 1.415, 0], [0.165, 1.415, 0], 0.066);                    // shoulders
-  ell([0, 1.09, 0.005], 0.142, 0.17, 0.104);                            // abdomen
-  ell([0, 0.955, 0], 0.168, 0.13, 0.118);                               // pelvis
+  // loose clothing from soft, sloping shoulders to the hem, with no waist, chest or hips. build: how wide it is at the shoulders, the middle and the hem
+  const [bt, bm, bh] = def.build, hem = def.hem;
+  const line = new THREE.SplineCurve([[bh - 0.008, hem], [bh, hem + 0.03], [(bh + bm) / 2 + 0.002, 0.88], [bm, 1.06], [(bm + bt) / 2 + 0.004, 1.22], [bt - 0.012, 1.335], [bt * 0.70, 1.42], [0.068, 1.478], [0.045, 1.50]].map(p => new THREE.Vector2(...p)));
+  put(new THREE.LatheGeometry([new THREE.Vector2(0, hem), ...line.getPoints(48), new THREE.Vector2(0, 1.50)], 44), m => m.scale.set(1, 1, 0.72));
   for (const s of [-1, 1]) {
-    const sw = def.arms * s;
-    cap([s * 0.205, 1.405, 0], [s * 0.238, 1.125, -0.01 + sw * 0.02], 0.046);      // upper arm
-    cap([s * 0.238, 1.125, -0.01 + sw * 0.02], [s * 0.228, 0.875, 0.035 + sw * 0.03], 0.037); // forearm
-    ell([s * 0.224, 0.795, 0.05 + sw * 0.035], 0.028, 0.068, 0.04);               // hand
-    cap([s * 0.092, 0.93, 0], [s * 0.098, 0.525, 0.012], 0.076);                  // thigh
-    cap([s * 0.098, 0.525, 0.012], [s * 0.104, 0.095, -0.012], 0.05);             // shin
-    ell([s * 0.106, 0.042, 0.058], 0.05, 0.042, 0.125);                           // foot
-  }
-  if (def.coat) {                                                        // a plain garment shape: coat, dress or jacket hem
-    const [top, bottom, rTop, rBottom] = def.coat;
-    const geo = new THREE.CylinderGeometry(rTop, rBottom, top - bottom, 28, 1, false);
-    put(geo, m => { m.position.set(0, (top + bottom) / 2, 0.005); m.scale.set(1, 1, 0.72); });
+    const sw = def.arms * s, ax = bt - 0.022, ex = Math.max(bt, bm) + 0.022;
+    cap([s * ax, 1.335, 0], [s * ex, 1.09, -0.01 + sw * 0.02], 0.044);                       // sleeve, down to the elbow
+    cap([s * ex, 1.09, -0.01 + sw * 0.02], [s * (ex - 0.004), 0.86, 0.035 + sw * 0.03], 0.040);  // and to the wrist
+    ell([s * (ex - 0.006), 0.785, 0.05 + sw * 0.035], 0.029, 0.064, 0.038);                  // hand
+    cap([s * 0.084, 0.92, 0], [s * 0.092, 0.125, -0.006], 0.069);                            // straight trouser leg
+    ell([s * 0.096, 0.042, 0.052], 0.05, 0.042, 0.12);                                       // foot
   }
   root.updateMatrixWorld(true);
   uniforms.uP0.value.copy(body.localToWorld(new THREE.Vector3(0, 1.30, 0.01)));   // heart
@@ -312,12 +306,11 @@ function buildFigure(def, index) {
     head: 0, voices: [], playing: 0, wait: 3 + index * 1.5, wave: makeWave(tint, body.localToWorld(new THREE.Vector3(hx + 0.1 * hs, 1.63 + hy, hz))) };
 }
 
-// three different people standing apart, none of them facing another:
-// an older person in a long coat (soft red), a tall adult (soft blue), and a child (soft green)
+// three figures standing apart, none of them facing another. They differ only in size and build; who they are is left to the viewer
 const figures = [
-  { x: -2.3, z: -0.5, rot: 0.55, h: 1.63, wide: 1.08, lean: 0.07, headScale: 1.0, head: [0, 0.05], arms: 0.4, coat: [1.02, 0.50, 0.175, 0.215], tint: [1.0, 0.40, 0.34] },
-  { x: 0.5, z: -1.7, rot: -0.35, h: 1.82, wide: 0.97, lean: 0, headScale: 1.0, head: [0.012, 0.0], arms: -0.3, coat: [1.0, 0.86, 0.172, 0.19], tint: [0.40, 0.58, 1.0] },
-  { x: 2.35, z: 0.9, rot: 2.6, h: 1.27, wide: 1.0, lean: 0, headScale: 1.2, head: [-0.01, 0.03], arms: 0.9, coat: [1.0, 0.66, 0.165, 0.25], tint: [0.42, 1.0, 0.52] },
+  { x: -2.3, z: -0.5, rot: 0.55, h: 1.66, wide: 1.12, lean: 0.05, headScale: 1.0, head: [0, 0.05], arms: 0.4, hem: 0.70, build: [0.180, 0.226, 0.214], tint: [1.0, 0.40, 0.34] },
+  { x: 0.5, z: -1.7, rot: -0.35, h: 1.86, wide: 0.93, lean: 0, headScale: 1.0, head: [0.012, 0.0], arms: -0.3, hem: 0.64, build: [0.166, 0.176, 0.184], tint: [0.40, 0.58, 1.0] },
+  { x: 2.35, z: 0.9, rot: 2.6, h: 1.44, wide: 1.02, lean: 0, headScale: 1.05, head: [-0.01, 0.03], arms: 0.9, hem: 0.67, build: [0.172, 0.196, 0.206], tint: [0.42, 1.0, 0.52] },
 ].map(buildFigure);
 
 /* --------------------------------------------------------------- visitors */
@@ -474,7 +467,7 @@ function stepFigures(dt) {
 
 /* --------------------------------------------------------------- the voices */
 // Each figure remembers what is said into its ear and plays it back later to other people, blurred as if underwater,
-// in a voice that fits it: the woman, the man or the child.
+// each figure in a sound of its own.
 // Only the blurred version is kept, in this page's memory. Nothing is sent anywhere, and closing the page erases it.
 const AC = window.AudioContext || window.webkitAudioContext, OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
 let audio = null, soundOn = false, recording = null;
@@ -485,7 +478,7 @@ function note(t, ms = 6000) { noteEl.textContent = t; noteEl.classList.add('show
 // on an iPhone this keeps playback on the loud speaker, also after the microphone has been used
 function speaker(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (e) {} }
 function wakeAudio() { if (!audio && AC) audio = new AC(); if (audio && audio.state !== 'running') return audio.resume(); return Promise.resolve(); }
-// The three figures colour a voice lightly: the woman, the man and the child.
+// The three figures colour a voice lightly, each in its own way.
 // tune is a small steady shift in pitch, so a voice is still recognizably its own; cut is how muffled it is.
 const BODY = [{ tune: 1, cut: 450 }, { tune: 0.9, cut: 420 }, { tune: 1.2, cut: 515 }];
 function repitch(x, rate, ratio) {                  // higher or lower, at the same speed of talking
@@ -556,8 +549,8 @@ function murmur(pitch, seconds, seed) {
   return { x, rate };
 }
 const SAMPLE = [[118, 3.4, 11], [205, 2.9, 29], [262, 2.6, 47]];
-// Six people reading aloud, already blurred. LibriVox volunteers, from the LibriSpeech corpus (CC BY 4.0), altered.
-const RECORDED = [['woman1', 'woman2', 'woman3'], ['man1', 'man2', 'man3'], ['child1', 'child2', 'child3']];
+// Six people reading aloud, already blurred, and mixed so that no figure has one kind of voice. LibriVox volunteers, from the LibriSpeech corpus (CC BY 4.0), altered.
+const RECORDED = [['voice1', 'voice2', 'voice3'], ['voice4', 'voice5', 'voice6'], ['voice7', 'voice8', 'voice9']];
 figures.forEach((f, i) => RECORDED[i].forEach(name => f.voices.push({ by: 0, seconds: 5, file: 'voices/' + name + '.mp3', body: BODY[i], make: SAMPLE[i], buffer: null, heard: 0 })));
 function ready(v) {
   if (v.buffer) return Promise.resolve(v.buffer);
