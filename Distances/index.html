@@ -218,6 +218,15 @@ function makeWave(tint, ear) {
   });
 }
 
+// three poses, each held as if time had stopped. arms: elbow, wrist, fingertips; legs: ankle, toes. Left side first (x is mirrored)
+const POSES = {
+  reaching: { arms: [[[0.245, 1.555, 0.03], [0.165, 1.785, 0.065], [0.142, 1.875, 0.075]], [[0.250, 1.550, 0.05], [0.180, 1.775, 0.10], [0.160, 1.865, 0.115]]],
+              legs: [[[0.092, 0.125, -0.006], [0.098, 0.040, 0.115]], [[0.092, 0.125, -0.006], [0.098, 0.040, 0.115]]] },
+  thinking: { arms: [[[0.205, 1.105, 0.045], [-0.015, 1.085, 0.172], [-0.090, 1.095, 0.165]], [[0.168, 1.145, 0.120], [0.068, 1.400, 0.160], [0.026, 1.500, 0.138]]],
+              legs: [[[0.092, 0.125, -0.006], [0.110, 0.040, 0.112]], [[0.096, 0.125, 0.030], [0.120, 0.040, 0.145]]] },
+  stepping: { arms: [[[0.212, 1.100, 0.050], [0.200, 0.895, 0.165], [0.194, 0.825, 0.195]], [[0.214, 1.095, -0.060], [0.214, 0.862, -0.045], [0.210, 0.785, -0.030]]],
+              legs: [[[0.088, 0.135, -0.150], [0.092, 0.036, -0.055]], [[0.088, 0.125, 0.130], [0.092, 0.040, 0.245]]] },
+};
 function buildFigure(def, index) {
   const root = new THREE.Group();
   root.position.set(def.x, 0, def.z);
@@ -258,14 +267,15 @@ function buildFigure(def, index) {
   const [bt, bm, bh] = def.build, hem = def.hem;
   const line = new THREE.SplineCurve([[bh - 0.008, hem], [bh, hem + 0.03], [(bh + bm) / 2 + 0.002, 0.88], [bm, 1.06], [(bm + bt) / 2 + 0.004, 1.22], [bt - 0.012, 1.335], [bt * 0.70, 1.42], [0.068, 1.478], [0.045, 1.50]].map(p => new THREE.Vector2(...p)));
   put(new THREE.LatheGeometry([new THREE.Vector2(0, hem), ...line.getPoints(48), new THREE.Vector2(0, 1.50)], 44), m => m.scale.set(1, 1, 0.72));
-  for (const s of [-1, 1]) {
-    const sw = def.arms * s, ax = bt - 0.022, ex = Math.max(bt, bm) + 0.022;
-    cap([s * ax, 1.335, 0], [s * ex, 1.09, -0.01 + sw * 0.02], 0.044);                       // sleeve, down to the elbow
-    cap([s * ex, 1.09, -0.01 + sw * 0.02], [s * (ex - 0.004), 0.86, 0.035 + sw * 0.03], 0.040);  // and to the wrist
-    ell([s * (ex - 0.006), 0.785, 0.05 + sw * 0.035], 0.029, 0.064, 0.038);                  // hand
-    cap([s * 0.084, 0.92, 0], [s * 0.092, 0.125, -0.006], 0.069);                            // straight trouser leg
-    ell([s * 0.096, 0.042, 0.052], 0.05, 0.042, 0.12);                                       // foot
-  }
+  const pose = POSES[def.pose];
+  [-1, 1].forEach((s, i) => {
+    const at = p => [s * p[0], p[1], p[2]], [elbow, wrist, tips] = pose.arms[i], [ankle, toes] = pose.legs[i];
+    cap([s * (bt - 0.022), 1.335, 0], at(elbow), 0.044);                  // sleeve, down to the elbow
+    cap(at(elbow), at(wrist), 0.040);                                     // and to the wrist
+    cap(at(wrist), at(tips), 0.030);                                      // hand
+    cap([s * 0.084, 0.92, 0], at(ankle), 0.069);                          // straight trouser leg
+    cap([s * ankle[0], ankle[1] - 0.080, ankle[2]], at(toes), 0.042);     // foot
+  });
   root.updateMatrixWorld(true);
   uniforms.uP0.value.copy(body.localToWorld(new THREE.Vector3(0, 1.30, 0.01)));   // heart
   uniforms.uP1.value.copy(body.localToWorld(new THREE.Vector3(0, 1.06, 0.0)));    // belly
@@ -308,9 +318,9 @@ function buildFigure(def, index) {
 
 // three figures standing apart, none of them facing another. They differ only in height, posture and clothing; who they are is left to the viewer
 const figures = [
-  { x: -2.3, z: -0.5, rot: 0.55, h: 1.66, wide: 0.96, lean: 0.05, headScale: 1.0, head: [0, 0.05], arms: 0.4, hem: 0.75, build: [0.168, 0.176, 0.182], tint: [1.0, 0.40, 0.34] },
-  { x: 0.5, z: -1.7, rot: -0.35, h: 1.86, wide: 0.93, lean: 0, headScale: 1.0, head: [0.012, 0.0], arms: -0.3, hem: 0.64, build: [0.166, 0.176, 0.184], tint: [0.40, 0.58, 1.0] },
-  { x: 2.35, z: 0.9, rot: 2.6, h: 1.44, wide: 0.98, lean: 0, headScale: 1.05, head: [-0.01, 0.03], arms: 0.9, hem: 0.67, build: [0.168, 0.180, 0.190], tint: [0.42, 1.0, 0.52] },
+  { x: -2.3, z: -0.5, rot: 0.55, h: 1.66, wide: 0.96, lean: 0.05, headScale: 1.0, head: [0.008, 0.06], pose: 'thinking', hem: 0.75, build: [0.168, 0.176, 0.182], tint: [1.0, 0.40, 0.34] },
+  { x: 0.5, z: -1.7, rot: -0.35, h: 1.86, wide: 0.93, lean: 0, headScale: 1.0, head: [0.0, 0.0], pose: 'reaching', hem: 0.64, build: [0.166, 0.176, 0.184], tint: [0.40, 0.58, 1.0] },
+  { x: 2.35, z: 0.9, rot: 2.6, h: 1.44, wide: 0.98, lean: 0, headScale: 1.05, head: [-0.01, 0.02], pose: 'stepping', hem: 0.67, build: [0.168, 0.180, 0.190], tint: [0.42, 1.0, 0.52] },
 ].map(buildFigure);
 
 /* --------------------------------------------------------------- visitors */
