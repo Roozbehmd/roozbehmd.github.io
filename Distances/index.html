@@ -306,11 +306,11 @@ function buildFigure(def, index) {
     head: 0, voices: [], playing: 0, wait: 3 + index * 1.5, wave: makeWave(tint, body.localToWorld(new THREE.Vector3(hx + 0.1 * hs, 1.63 + hy, hz))) };
 }
 
-// three figures standing apart, none of them facing another. They differ only in size and build; who they are is left to the viewer
+// three figures standing apart, none of them facing another. They differ only in height, posture and clothing; who they are is left to the viewer
 const figures = [
-  { x: -2.3, z: -0.5, rot: 0.55, h: 1.66, wide: 1.12, lean: 0.05, headScale: 1.0, head: [0, 0.05], arms: 0.4, hem: 0.70, build: [0.180, 0.226, 0.214], tint: [1.0, 0.40, 0.34] },
+  { x: -2.3, z: -0.5, rot: 0.55, h: 1.66, wide: 0.96, lean: 0.05, headScale: 1.0, head: [0, 0.05], arms: 0.4, hem: 0.75, build: [0.168, 0.176, 0.182], tint: [1.0, 0.40, 0.34] },
   { x: 0.5, z: -1.7, rot: -0.35, h: 1.86, wide: 0.93, lean: 0, headScale: 1.0, head: [0.012, 0.0], arms: -0.3, hem: 0.64, build: [0.166, 0.176, 0.184], tint: [0.40, 0.58, 1.0] },
-  { x: 2.35, z: 0.9, rot: 2.6, h: 1.44, wide: 1.02, lean: 0, headScale: 1.05, head: [-0.01, 0.03], arms: 0.9, hem: 0.67, build: [0.172, 0.196, 0.206], tint: [0.42, 1.0, 0.52] },
+  { x: 2.35, z: 0.9, rot: 2.6, h: 1.44, wide: 0.98, lean: 0, headScale: 1.05, head: [-0.01, 0.03], arms: 0.9, hem: 0.67, build: [0.168, 0.180, 0.190], tint: [0.42, 1.0, 0.52] },
 ].map(buildFigure);
 
 /* --------------------------------------------------------------- visitors */
