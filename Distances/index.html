@@ -218,23 +218,78 @@ function makeWave(tint, ear) {
   });
 }
 
-// three poses, each held as if time had stopped. arms: elbow, wrist, fingertips; legs: ankle, toes. Left side first (x is mirrored)
-const POSES = {
-  reaching: { arms: [[[0.245, 1.555, 0.03], [0.165, 1.785, 0.065], [0.142, 1.875, 0.075]], [[0.250, 1.550, 0.05], [0.180, 1.775, 0.10], [0.160, 1.865, 0.115]]],
-              legs: [[[0.092, 0.125, -0.006], [0.098, 0.040, 0.115]], [[0.092, 0.125, -0.006], [0.098, 0.040, 0.115]]] },
-  thinking: { arms: [[[0.205, 1.105, 0.045], [-0.015, 1.085, 0.172], [-0.090, 1.095, 0.165]], [[0.168, 1.145, 0.120], [0.068, 1.400, 0.160], [0.026, 1.500, 0.138]]],
-              legs: [[[0.092, 0.125, -0.006], [0.110, 0.040, 0.112]], [[0.096, 0.125, 0.030], [0.120, 0.040, 0.145]]] },
-  stepping: { arms: [[[0.212, 1.100, 0.050], [0.200, 0.895, 0.165], [0.194, 0.825, 0.195]], [[0.214, 1.095, -0.060], [0.214, 0.862, -0.045], [0.210, 0.785, -0.030]]],
-              legs: [[[0.088, 0.135, -0.150], [0.092, 0.036, -0.055]], [[0.088, 0.125, 0.130], [0.092, 0.040, 0.245]]] },
+// The three figures after Soheyl Bastami's sketch, in the simplest shapes: spheres, capsules and cones.
+// Each is drawn 1.75 m tall facing +z, then scaled to its own height. Returns where the heart, the belly and the head are.
+const SHAPES = {
+  // head bowed, back rounded, hands in the pockets
+  bowed({ ell, cap, cone }) {
+    for (const s of [-1, 1]) {
+      cone([s * 0.082, 0.07, 0], [s * 0.074, 0.94, -0.005], 0.062, 0.088);            // long straight trousers
+      cap([s * 0.084, 0.040, -0.02], [s * 0.098, 0.036, 0.135], 0.037);               // foot
+      cap([s * 0.146, 1.330, -0.040], [s * 0.180, 1.095, -0.080], 0.055);             // sleeve
+      cap([s * 0.180, 1.095, -0.080], [s * 0.160, 0.920, 0.020], 0.050);              // forearm, into the pocket
+    }
+    cone([0, 0.84, 0], [0, 1.30, -0.030], 0.166, 0.168, 0.80);                        // jacket
+    ell([0, 1.30, -0.030], 0.169, 0.150, 0.1355);
+    ell([0, 1.385, -0.005], 0.118, 0.098, 0.112);                                     // rounded back
+    cap([0, 1.42, 0.030], [0, 1.49, 0.090], 0.060);                                  // neck, bent forward
+    ell([0, 1.548, 0.140], 0.088, 0.116, 0.100, 0.55);                                // head
+    return { heart: [0, 1.25, 0.02], belly: [0, 1.02, 0], head: [0, 1.548, 0.140] };
+  },
+  // a long drape, higher in front than behind, hands held behind the back, chin a little raised
+  draped({ ell, cap, cone }) {
+    for (const s of [-1, 1]) {
+      cone([s * 0.076, 0.07, 0], [s * 0.074, 0.66, 0], 0.052, 0.070);                 // trousers
+      cap([s * 0.078, 0.040, -0.02], [s * 0.094, 0.036, 0.130], 0.036);               // foot
+      cap([s * 0.100, 1.280, -0.045], [s * 0.112, 1.020, -0.150], 0.040);             // arm under the cloth
+      cap([s * 0.112, 1.020, -0.150], [s * 0.024, 0.915, -0.170], 0.036);
+    }
+    cone([0, 0.945, -0.128], [0, 1.335, -0.012], 0.158, 0.150, 0.66);                 // cloth over the arms
+    cone([0, 0.385, 0], [0, 1.330, 0], 0.186, 0.158, 0.80, 0.70);                     // the drape, its hem cut at a slant
+    ell([0, 1.330, 0], 0.159, 0.105, 0.128);                                          // shoulders
+    cone([0, 1.370, 0], [0, 1.480, 0.004], 0.112, 0.048, 0.85);
+    cap([0, 1.45, 0], [0, 1.55, 0.010], 0.046);                                       // neck
+    ell([0, 1.632, 0.018], 0.088, 0.114, 0.100, -0.14);                               // head
+    ell([0, 1.652, -0.108], 0.040, 0.044, 0.040);                                     // knot of hair
+    return { heart: [0, 1.29, 0.01], belly: [0, 1.03, 0], head: [0, 1.632, 0.018] };
+  },
+  // small, arms at the sides, standing on a chair and looking up
+  perched({ ell, cap, cone }) {
+    for (const s of [-1, 1]) {
+      cone([s * 0.088, 0.06, 0], [s * 0.080, 0.88, 0], 0.074, 0.090);                 // trousers
+      cap([s * 0.090, 0.045, -0.02], [s * 0.106, 0.040, 0.135], 0.042);               // foot
+      cap([s * 0.158, 1.300, 0], [s * 0.206, 1.060, -0.015], 0.049);                  // sleeve
+      cap([s * 0.206, 1.060, -0.015], [s * 0.202, 0.830, 0.005], 0.044);
+      cap([s * 0.202, 0.830, 0.005], [s * 0.198, 0.755, 0.015], 0.034);               // hand
+    }
+    cone([0, 0.80, 0], [0, 1.24, 0], 0.182, 0.176, 0.80);                             // sweater
+    ell([0, 1.240, 0], 0.176, 0.170, 0.141);
+    cap([0, 1.36, 0], [0, 1.48, 0.008], 0.056);                                       // neck
+    ell([0, 1.590, 0.014], 0.106, 0.130, 0.116, -0.22);                               // head
+    ell([0, 1.600, -0.124], 0.044, 0.050, 0.044);                                     // knot of hair
+    return { heart: [0, 1.20, 0.01], belly: [0, 0.98, 0], head: [0, 1.590, 0.014] };
+  },
 };
+// a plain round chair, solid, so it only catches the light that falls on it
+const SEAT = 0.47;
+function buildChair(root) {
+  const mat = new THREE.MeshStandardMaterial({ color: 0x8b8780, roughness: 0.8 });
+  const add = (geo, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); root.add(m); return m; };
+  const rod = (a, b, rad) => { const A = new THREE.Vector3(...a), d = new THREE.Vector3(...b).sub(A), m = add(new THREE.CapsuleGeometry(rad, d.length(), 4, 10), 0, 0, 0); m.position.copy(A).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(Y, d.normalize()); };
+  add(new THREE.CylinderGeometry(0.205, 0.205, 0.04, 40), 0, SEAT - 0.02, 0);
+  for (const [x, z] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) rod([x * 0.125, SEAT - 0.04, z * 0.125], [x * 0.175, 0.012, z * 0.175], 0.014);
+  add(new THREE.TorusGeometry(0.150, 0.008, 8, 48), 0, 0.27, 0).rotation.x = Math.PI / 2;
+  for (const x of [-1, 1]) rod([x * 0.165, SEAT - 0.02, -0.135], [x * 0.165, SEAT + 0.20, -0.195], 0.012);     // back: two posts and a half ring
+  add(new THREE.TorusGeometry(0.165, 0.012, 8, 40, Math.PI), 0, SEAT + 0.20, -0.195).rotation.x = -0.25;
+}
 function buildFigure(def, index) {
   const root = new THREE.Group();
   root.position.set(def.x, 0, def.z);
   root.rotation.y = def.rot;
   const body = new THREE.Group();
   const k = def.h / 1.75;
-  body.scale.set(k * def.wide, k, k * def.wide);
-  body.rotation.x = def.lean;
+  body.scale.setScalar(k);
+  if (def.chair) { buildChair(root); body.position.y = SEAT; }
   root.add(body);
   scene.add(root);
 
@@ -259,27 +314,19 @@ function buildFigure(def, index) {
     const mid = A.clone().addScaledVector(d, 0.5), q = new THREE.Quaternion().setFromUnitVectors(Y, d.clone().normalize());
     put(geo, m => { m.position.copy(mid); m.quaternion.copy(q); });
   };
-  const hx = def.head[0], hz = def.head[1], hy = -Math.abs(hz) * 0.25;
-  const hs = def.headScale;
-  ell([hx, 1.635 + hy + 0.118 * (hs - 1), 0.012 + hz], 0.092 * hs, 0.118 * hs, 0.104 * hs, hz * 2.2);      // head
-  cap([0, 1.45, 0], [hx * 0.6, 1.55 + hy, hz * 0.6], 0.05);             // neck
-  // loose clothing from soft, sloping shoulders to the hem, with no waist, chest or hips. build: how wide it is at the shoulders, the middle and the hem
-  const [bt, bm, bh] = def.build, hem = def.hem;
-  const line = new THREE.SplineCurve([[bh - 0.008, hem], [bh, hem + 0.03], [(bh + bm) / 2 + 0.002, 0.88], [bm, 1.06], [(bm + bt) / 2 + 0.004, 1.22], [bt - 0.012, 1.335], [bt * 0.70, 1.42], [0.068, 1.478], [0.045, 1.50]].map(p => new THREE.Vector2(...p)));
-  put(new THREE.LatheGeometry([new THREE.Vector2(0, hem), ...line.getPoints(48), new THREE.Vector2(0, 1.50)], 44), m => m.scale.set(1, 1, 0.72));
-  const pose = POSES[def.pose];
-  [-1, 1].forEach((s, i) => {
-    const at = p => [s * p[0], p[1], p[2]], [elbow, wrist, tips] = pose.arms[i], [ankle, toes] = pose.legs[i];
-    cap([s * (bt - 0.022), 1.335, 0], at(elbow), 0.044);                  // sleeve, down to the elbow
-    cap(at(elbow), at(wrist), 0.040);                                     // and to the wrist
-    cap(at(wrist), at(tips), 0.030);                                      // hand
-    cap([s * 0.084, 0.92, 0], at(ankle), 0.069);                          // straight trouser leg
-    cap([s * ankle[0], ankle[1] - 0.080, ankle[2]], at(toes), 0.042);     // foot
-  });
+  // a cone or tube from a to b; squash flattens it front to back, slant cuts its lower end at an angle
+  const cone = (a, b, ra, rb, squash = 1, slant = 0) => {
+    const A = new THREE.Vector3(...a), d = new THREE.Vector3(...b).sub(A), len = d.length();
+    const geo = new THREE.CylinderGeometry(rb, ra, len, 40, 1);
+    if (slant) { const p = geo.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) < 0) p.setY(i, p.getY(i) + slant * squash * p.getZ(i)); }
+    const mid = A.clone().addScaledVector(d, 0.5), q = new THREE.Quaternion().setFromUnitVectors(Y, d.clone().normalize());
+    put(geo, m => { m.position.copy(mid); m.quaternion.copy(q); m.scale.set(1, 1, squash); });
+  };
+  const at = SHAPES[def.shape]({ ell, cap, cone }), spot = p => body.localToWorld(new THREE.Vector3(...p));
   root.updateMatrixWorld(true);
-  uniforms.uP0.value.copy(body.localToWorld(new THREE.Vector3(0, 1.30, 0.01)));   // heart
-  uniforms.uP1.value.copy(body.localToWorld(new THREE.Vector3(0, 1.06, 0.0)));    // belly
-  uniforms.uP2.value.copy(body.localToWorld(new THREE.Vector3(hx, 1.63 + hy, hz))); // head
+  uniforms.uP0.value.copy(spot(at.heart));
+  uniforms.uP1.value.copy(spot(at.belly));
+  uniforms.uP2.value.copy(spot(at.head));
 
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: tint, transparent: true,
     blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, fog: false }));
@@ -313,14 +360,14 @@ function buildFigure(def, index) {
   return { def, index, uniforms, pre, shell, halo, lamp, headHalo, headLamp, zone, tag,
     pos: new THREE.Vector3(def.x, 0, def.z),
     inside: new Set(), tagText: '', level: 0, rate: 0.15, phase: index / 3, I: 0.05,
-    head: 0, voices: [], playing: 0, wait: 3 + index * 1.5, wave: makeWave(tint, body.localToWorld(new THREE.Vector3(hx + 0.1 * hs, 1.63 + hy, hz))) };
+    head: 0, voices: [], playing: 0, wait: 3 + index * 1.5, wave: makeWave(tint, spot([at.head[0] + 0.1, at.head[1], at.head[2]])) };
 }
 
-// three figures standing apart, none of them facing another. They differ only in height, posture and clothing; who they are is left to the viewer
+// three figures standing apart, placed as in the sketch. Who they are is left to the viewer
 const figures = [
-  { x: -2.3, z: -0.5, rot: 0.55, h: 1.66, wide: 0.96, lean: 0.05, headScale: 1.0, head: [0.008, 0.06], pose: 'thinking', hem: 0.75, build: [0.168, 0.176, 0.182], tint: [1.0, 0.40, 0.34] },
-  { x: 0.5, z: -1.7, rot: -0.35, h: 1.86, wide: 0.93, lean: 0, headScale: 1.0, head: [0.0, 0.0], pose: 'reaching', hem: 0.64, build: [0.166, 0.176, 0.184], tint: [0.40, 0.58, 1.0] },
-  { x: 2.35, z: 0.9, rot: 2.6, h: 1.44, wide: 0.98, lean: 0, headScale: 1.05, head: [-0.01, 0.02], pose: 'stepping', hem: 0.67, build: [0.168, 0.180, 0.190], tint: [0.42, 1.0, 0.52] },
+  { shape: 'bowed', x: -2.3, z: -0.5, rot: 1.45, h: 1.80, tint: [1.0, 0.58, 0.13] },
+  { shape: 'draped', x: 0.5, z: -1.7, rot: -0.80, h: 1.74, tint: [1.0, 0.44, 0.38] },
+  { shape: 'perched', x: 2.35, z: 0.9, rot: 1.75, h: 1.16, chair: true, tint: [0.40, 0.62, 1.0] },
 ].map(buildFigure);
 
 /* --------------------------------------------------------------- visitors */
