@@ -162,11 +162,14 @@ body.folded #fold{display:block}
   // ---------------------------------------------------------------- palette: lapis, turquoise, gold, vermilion
   // Turquoise through gold and saffron to rose and deep red, and back the same way so the ring has no seam:
   // the colours of Persian tilework and coloured glass, from turquoise through gold to deep red.
-  var STOPS = ['#35b8b0', '#e3b24c', '#f08a1e', '#e0607e', '#b5222c', '#e0607e', '#f08a1e', '#e3b24c'].map(function (h) { return new THREE.Color(h); });
+  // Each stop is [lights away from light 1, colour]. The two blues sit four lights apart, so blue holds nine lights.
+  var STOPS = [[0, '#2ba9bd'], [4, '#3cbcae'], [6.5, '#e3b24c'], [9, '#f08a1e'], [12, '#e0607e'], [15, '#b5222c']];
   var PALETTE = [];
   for (var i = 0; i < N; i++) {
-    var t = i / N * STOPS.length, j = Math.floor(t) % STOPS.length, f = t - Math.floor(t);
-    PALETTE.push(STOPS[j].clone().lerp(STOPS[(j + 1) % STOPS.length], f).convertSRGBToLinear());   // renderer works in linear light
+    var d = Math.min(i, N - i) * 30 / N, j = 0;
+    while (j < STOPS.length - 2 && d > STOPS[j + 1][0]) j++;
+    var f = (d - STOPS[j][0]) / (STOPS[j + 1][0] - STOPS[j][0]);
+    PALETTE.push(new THREE.Color(STOPS[j][1]).lerp(new THREE.Color(STOPS[j + 1][1]), f).convertSRGBToLinear());   // renderer works in linear light
   }
 
   // ---------------------------------------------------------------- renderer, scene, camera
@@ -516,6 +519,8 @@ body.folded #fold{display:block}
     var blade = new THREE.Mesh(bladeGeo, bladeMat); blade.position.copy(pos).addScaledVector(inward, BLADE_AT); blade.position.y = H_LIGHT - 0.035;
     blade.lookAt(pos.x, blade.position.y, pos.z); blade.castShadow = true; blade.visible = false; scene.add(blade);
     var beamCol = PALETTE[li].clone().multiplyScalar(1 / Math.max(PALETTE[li].r, PALETTE[li].g, PALETTE[li].b));
+    // turquoise and gold look brighter than red at the same strength, so they are eased down to keep the room even
+    beamCol.multiplyScalar(Math.min(1, 0.30 / (0.2126 * beamCol.r + 0.7152 * beamCol.g + 0.0722 * beamCol.b)));
     lights.push({ ang: ang, pos: pos, axis: axis, can: can, lens: lens, blade: blade, cover: 1, softD: R_LIGHT + R_PANEL, cutPlane: new THREE.Plane(new V3(0, 1, 0), -H_LIGHT), color: PALETTE[li], beamCol: beamCol, mat: mat, level: 0, env: 0, hold: 0, want: 0, phase: 0, drawn: -1 });
   }
   // a small pool of real lights does the work for whichever spotlights are on
