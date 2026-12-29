@@ -147,36 +147,40 @@ const VERT = /* glsl */`
     vV = -mv.xyz;
     gl_Position = projectionMatrix * mv;
   }`;
-// Frosted body: a milky shell that catches a little room light on its edges,
-// with the light source seen blurred through it (brightest where the line of sight passes the core).
+// Frosted resin: matte and practically solid, so you cannot see through it, but the lights inside glow through the skin,
+// brightest at the heart and fading along the body.
 const FRAG = /* glsl */`
   precision highp float;
-  uniform float uI; uniform float uHead; uniform vec3 uLight; uniform vec3 uFrost;
+  uniform float uI; uniform float uHead; uniform float uBeat; uniform vec3 uLight; uniform vec3 uFrost;
   uniform vec3 uP0; uniform vec3 uP1; uniform vec3 uP2;
+  uniform vec3 uOP[2]; uniform vec3 uOC[2];                            // where the other two figures' lights are, and how bright
   varying vec3 vW; varying vec3 vN; varying vec3 vV;
+  // how solid the skin is, how far the bright patch reaches, how strong the wide glow is, how clear the heart is, how fast the glow fades
+  const float SOLID = 0.93, NEAR = 0.125, WIDE = 0.20, SPOT = 0.55, FAR = 3.0;
   float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
   float blob(vec3 ro, vec3 rd, vec3 p, float r) { float d = length(cross(rd, p - ro)); return exp(-d * d / (r * r)); }
+  // how much of a light inside the body reaches this point of its skin: near the light it is bright, and it fades softly along the body
+  float skin(vec3 n, vec3 p, float r) { vec3 d = vW - p; float l2 = dot(d, d); float c = dot(n, d) / sqrt(l2 + 1e-5); return (0.62 + 0.38 * c) * r * r / (l2 + r * r); }
   void main() {
     vec3 N = normalize(vN); vec3 V = normalize(vV);
+    vec3 W = normalize((vec4(N, 0.0) * viewMatrix).xyz);               // the same normal, in the room
     float fres = pow(1.0 - abs(dot(N, V)), 2.2);
     vec3 ro = cameraPosition; vec3 rd = normalize(vW - ro);
-    float lvl = clamp(uI, 0.0, 1.5);
-    float spread = 0.8 + 0.38 * lvl;
-    float e = uI * 1.2 / (1.0 + 0.62 * uI);                          // the frosted skin saturates gently instead of burning out
-    float core = blob(ro, rd, uP0, 0.075 * spread);
-    float g = 1.1 * core + 0.36 * blob(ro, rd, uP0, 0.21 * spread)
-            + 0.32 * blob(ro, rd, uP1, 0.17 * spread) + 0.22 * blob(ro, rd, uP2, 0.11 * spread);
-    float sc = exp(-length(vW - uP0) * (2.5 - 0.9 * min(lvl, 1.0)));   // light carried through the body
-    vec3 col = uFrost * (0.035 + 0.10 * fres)
-             + uLight * e * (0.62 * g + 0.20 * sc + 0.03 + 0.09 * fres)
-             + mix(vec3(1.0, 0.95, 0.9), uLight, 0.55) * e * core * 0.30;
-    float h = uHead * 1.2 / (1.0 + 0.62 * uHead);                     // the light in the head
-    float hc = blob(ro, rd, uP2, 0.07), hg = blob(ro, rd, uP2, 0.15);
-    float hs = exp(-length(vW - uP2) * 6.5);
-    col += uLight * h * (0.95 * hc + 0.5 * hg + 0.35 * hs) + mix(vec3(1.0, 0.95, 0.9), uLight, 0.4) * h * hc * 0.45;
-    col *= 1.0 + (hash(gl_FragCoord.xy) - 0.5) * 0.10;                  // frost grain
-    float a = clamp(0.40 + 0.32 * fres + uI * (0.8 * g + 0.4 * sc) + uHead * (0.7 * hg + 0.3 * hs), 0.0, 0.95);
-    gl_FragColor = vec4(col, a);
+    float e = uBeat * uI * 1.2 / (1.0 + 0.62 * uI), h = uHead * 1.2 / (1.0 + 0.62 * uHead);   // saturates gently instead of burning out
+    // light from the room falling on the matte skin: a little from above, the window, and the other two figures
+    vec3 toWin = normalize(vec3(-2.6, 1.9, -3.2) - vW);
+    vec3 room = uFrost * (0.030 + 0.034 * (W.y * 0.5 + 0.5) + 0.030 * fres) + vec3(0.10, 0.15, 0.26) * 0.22 * max(0.0, dot(W, toWin) * 0.8 + 0.2);
+    for (int i = 0; i < 2; i++) { vec3 d = uOP[i] - vW; float l2 = dot(d, d); room += uOC[i] * max(0.0, dot(W, d) / sqrt(l2) * 0.75 + 0.25) * 0.85 / (1.0 + l2); }
+    room += mix(vec3(1.0), uLight, 0.8) * e * 0.105 * exp(-vW.y * 1.1) * (0.75 - 0.25 * W.y);      // its own glow, thrown back up by the floor
+    // the two lights inside, spread by the frosting
+    float s0 = skin(W, uP0, NEAR), glow = exp(-length(vW - uP0) * FAR);
+    vec3 warm = mix(vec3(1.0, 0.95, 0.9), uLight, 0.5), deep = uLight * mix(vec3(1.0), uLight, 0.35);   // the further light travels through the resin, the deeper its colour
+    float form = 0.66 + 0.34 * abs(dot(N, V));                         // keeps the shape readable when it is fully lit
+    vec3 col = room + form * e * (uLight * 0.62 * s0 + deep * WIDE * glow) + warm * e * (0.55 * s0 * s0 * s0 + SPOT * blob(ro, rd, uP0, 0.10));
+    float s2 = skin(W, uP2, NEAR * 0.62), f2 = exp(-length(vW - uP2) * (FAR + 3.4));
+    col += form * h * (uLight * 0.62 * s2 + deep * WIDE * 1.1 * f2) + warm * h * (0.42 * s2 * s2 * s2 + SPOT * 0.8 * blob(ro, rd, uP2, 0.065));
+    col *= 1.0 + (hash(gl_FragCoord.xy) - 0.5) * 0.05;                  // frost grain
+    gl_FragColor = vec4(col, mix(SOLID, 1.0, fres));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`;
@@ -295,8 +299,9 @@ function buildFigure(def, index) {
 
   const tint = new THREE.Color(...def.tint);
   const uniforms = {
-    uI: { value: 0.08 }, uHead: { value: 0 }, uLight: { value: tint.clone() }, uFrost: { value: new THREE.Color(0.60, 0.69, 0.82) },
+    uI: { value: 0.08 }, uHead: { value: 0 }, uBeat: { value: 1 }, uLight: { value: tint.clone() }, uFrost: { value: new THREE.Color(0.60, 0.69, 0.82) },
     uP0: { value: new THREE.Vector3() }, uP1: { value: new THREE.Vector3() }, uP2: { value: new THREE.Vector3() },
+    uOP: { value: [new THREE.Vector3(), new THREE.Vector3()] }, uOC: { value: [new THREE.Vector3(), new THREE.Vector3()] },
   };
   const shellMat = new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false });
   // depth-only pass with the same program, so only the nearest surface of the body is drawn (one clean skin)
@@ -452,6 +457,7 @@ const IDLE_BASE = 0.03, IDLE_PEAK = 0.46;           // empty room: a pulse trave
 const IDLE_STEP = 2.4;                              // seconds for the pulse to pass from one figure to the next
 const EDGE = 0.42, FASTEST = 1.75;                  // heartbeats per second at the edge of a circle, and right beside the figure
 const HOLD = 0.86;                                  // inside a circle the light stays on, and each beat is a soft throb (14%)
+const SKIN_BEAT = 0.17;                             // the extra dip in the frosted skin, so the throb looks as strong as before
 let activeMix = 0, clock = 0;
 // one heartbeat, u from 0 to 1: two soft beats when slow, closing into a single beat when fast (so it never flickers)
 function beat(u, rate) {
@@ -511,6 +517,7 @@ function stepFigures(dt) {
     f.headHalo.material.opacity = Math.min(0.42, f.head * 0.34);
     f.headHalo.scale.setScalar(0.55 + 0.55 * Math.min(f.head, 1.5));
     f.uniforms.uI.value = f.I;
+    f.uniforms.uBeat.value = 1 - SKIN_BEAT * f.rest * (1 - pulse);
     f.lamp.intensity = f.I * 11.0;
     f.halo.material.opacity = Math.min(0.34, f.I * 0.24);
     f.halo.scale.setScalar(1.2 + 1.3 * Math.min(f.I, 1.5));
@@ -831,6 +838,10 @@ function draw() {
     for (const m of f.pre) m.renderOrder = base;
     for (const m of f.shell) m.renderOrder = base + 1;
     f.halo.renderOrder = base + 2;
+  });
+  for (const f of figures) figures.filter(o => o !== f).forEach((o, i) => {   // each figure is lit a little by the other two
+    f.uniforms.uOP.value[i].copy(o.uniforms.uP0.value);
+    f.uniforms.uOC.value[i].set(o.lamp.color.r, o.lamp.color.g, o.lamp.color.b).multiplyScalar(o.I);
   });
   renderer.render(scene, camera);
   const w = window.innerWidth, h = window.innerHeight;
