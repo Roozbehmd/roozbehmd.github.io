@@ -562,7 +562,8 @@ body.folded #fold{display:block}
     var hl = raised ? H_LIGHT_UP : H_LIGHT, railY = raised ? hl - 0.09 : hl + 0.1;
     // the beam is just wide enough to hold the feather, so a smaller ring needs a wider beam
     var beamAngle = Math.atan((raised ? 0.476 : 0.563) * Math.max(1, featherK) / Math.hypot(R_LIGHT, F_CENTRE.y - hl)) * beamK();   // wide enough to hold the larger feather
-    rail.position.y = railY; rail.scale.set(SCALE, SCALE, 1); hangers.forEach(function (h) { h.position.y = railY; h.scale.set(SCALE, HALL_H - railY, SCALE); });
+    var rk = R_LIGHT / 2.55;                  // the rail was drawn for a 2.55 m ring
+    rail.position.y = railY; rail.scale.set(rk, rk, 1); hangers.forEach(function (h) { h.position.y = railY; h.scale.set(rk, HALL_H - railY, rk); });
     applyPanelHeight();
     lights.forEach(function (l) {
       l.pos.set(R_LIGHT * Math.cos(l.ang), hl, R_LIGHT * Math.sin(l.ang)); l.cutPlane.constant = -hl;
@@ -572,7 +573,7 @@ body.folded #fold{display:block}
       l.lens.position.copy(l.pos).addScaledVector(l.axis, -0.008); l.lens.lookAt(F_CENTRE);
       l.blade.visible = raised;
     });
-    pool.forEach(function (slot) { slot.spot.target.position.copy(F_CENTRE); slot.spot.angle = beamAngle; if (slot.beam) { var bs = Math.tan(beamAngle) / Math.tan(HALF * 1.12); slot.beam.scale.set(bs, 1, bs); } });
+    pool.forEach(function (slot) { slot.spot.target.position.copy(F_CENTRE); slot.spot.angle = beamAngle; if (slot.beam) { var bs = Math.tan(beamAngle) / Math.tan(HALF * 1.12), bl = 1 + (R_LIGHT - 2.55 * SCALE) / 5.6; slot.beam.scale.set(bs * bl, bl, bs * bl); } });
     document.querySelectorAll('[data-layout]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.layout === name ? 'true' : 'false'); });
     document.getElementById('layoutName').textContent = raised ? 'Lights below, shining up.' : 'Lights above.';
     document.getElementById('layoutInfo').textContent = raised
@@ -760,7 +761,7 @@ body.folded #fold{display:block}
   document.getElementById('fold').addEventListener('click', function () { document.body.classList.remove('folded'); resize(); });
   function setSize(mode) {
     sizeMode = mode; SCALE = isSmall() ? 2 / 3 : 1; SP_R0 = 3.0 * SCALE; SP_GAP = isSmall() ? 0.9 : 1.1;   // the way in stays wide enough to walk
-    R_PANEL = 3.0 * SCALE; R_LIGHT = 2.55 * SCALE; R_INSIDE = 2.5 * SCALE;
+    R_PANEL = 3.0 * SCALE; R_LIGHT = (isSpiral() ? 2.8 : 2.55) * SCALE; R_INSIDE = 2.5 * SCALE;   // in the spiral the light ring is as wide as fits inside the wall's tightest point
     RING_R = RING_BASE.map(function (r) { return r * SCALE; });
     VIEWS.inside.r = 2.35 * SCALE;
     hallRect.visible = mode !== 'round'; hallRound.visible = mode === 'round';
