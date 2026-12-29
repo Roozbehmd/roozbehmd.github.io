@@ -537,7 +537,7 @@ function speaker(type) { try { if (navigator.audioSession) navigator.audioSessio
 function wakeAudio() { if (!audio && AC) audio = new AC(); if (audio && audio.state !== 'running') return audio.resume(); return Promise.resolve(); }
 // The three figures colour a voice lightly, each in its own way.
 // tune is a small steady shift in pitch, so a voice is still recognizably its own; cut is how muffled it is.
-const BODY = [{ tune: 1, cut: 450 }, { tune: 0.9, cut: 420 }, { tune: 1.2, cut: 515 }];
+const BODY = [{ tune: 0.9, cut: 420 }, { tune: 1, cut: 450 }, { tune: 1.2, cut: 515 }];   // bowed, draped, on the chair
 function repitch(x, rate, ratio) {                  // higher or lower, at the same speed of talking
   if (Math.abs(ratio - 1) < 0.03) return x;
   const n = Math.floor(rate * 0.045), hop = n >> 1, seek = Math.floor(rate * 0.012), len = Math.floor(x.length * ratio), y = new Float32Array(len + n);
@@ -606,8 +606,8 @@ function murmur(pitch, seconds, seed) {
   return { x, rate };
 }
 const SAMPLE = [[118, 3.4, 11], [205, 2.9, 29], [262, 2.6, 47]];
-// Six people reading aloud, already blurred, and mixed so that no figure has one kind of voice. LibriVox volunteers, from the LibriSpeech corpus (CC BY 4.0), altered.
-const RECORDED = [['voice1', 'voice2', 'voice3'], ['voice4', 'voice5', 'voice6'], ['voice7', 'voice8', 'voice9']];
+// Four people reading aloud, already blurred. The bowed figure keeps the lowest voices, the one on the chair the lightest. LibriVox volunteers, from the LibriSpeech corpus (CC BY 4.0), altered.
+const RECORDED = [['voice1', 'voice2', 'voice3'], ['voice4', 'voice5'], ['voice6', 'voice7']];
 figures.forEach((f, i) => RECORDED[i].forEach(name => f.voices.push({ by: 0, seconds: 5, file: 'voices/' + name + '.mp3', body: BODY[i], make: SAMPLE[i], buffer: null, heard: 0 })));
 function ready(v) {
   if (v.buffer) return Promise.resolve(v.buffer);
